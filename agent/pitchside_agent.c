@@ -627,8 +627,10 @@ static int wanted_process(void) {
 #endif
     const char *base = strrchr(exe, '/');
     base = base ? base + 1 : exe;
-    // the game's own binary ("fm"), not a crash reporter or other helper inside the bundle
-    return strstr(exe, "Football Manager") != NULL && strcmp(base, "fm") == 0;
+    // the game's own binary ("Football Manager 27" in FM27's fm.app, "fm" in older builds),
+    // not a crash reporter or other helper inside the bundle
+    if (!strstr(exe, "Football Manager")) return 0;
+    return strcmp(base, "fm") == 0 || strncmp(base, "Football Manager", 16) == 0;
 }
 
 __attribute__((constructor)) static void pitchside_agent_start(void) {

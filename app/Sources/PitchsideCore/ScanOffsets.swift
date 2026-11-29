@@ -185,6 +185,17 @@ public struct ScanOffsets: Sendable {
         public var scheduleNextMatch = 0x94, clubName = 0xC0, clubShortName = 0xC8, compName = 0x40, compShortName = 0x48
     }
 
+    /// One player's stats in one match (class 23GAME_MATCH_PLAYER_STATS). Positions from FM27 Analyst's
+    /// Windows map; the scanner checks them and slides the whole block if the Mac layout differs.
+    public struct MatchStats: Sendable {
+        public var type = "23GAME_MATCH_PLAYER_STATS"
+        public var personIndex = 0x18, xg = 0x1C, xa = 0x24, distance = 0x68, rating = 0x86, shirt = 0x8A
+        public var goals = 0x8F, assists = 0xA3, shots = 0x94, onTarget = 0x95, passes = 0xBE, passesCompleted = 0xBF
+        /// The person's database index, which the records point at (relative to the person sub-object).
+        public var personDbIndex = 0x8
+    }
+    public var matchStats = MatchStats()
+
     public var person = Person()
     public var player = Player()
     public var staff = Staff()
@@ -238,6 +249,14 @@ public struct ScanOffsets: Sendable {
             int(p["Dob"], &o.person.dob); int(p["Contract"], &o.person.contract); int(p["Club"], &o.person.club)
             int(p["Gender"], &o.person.gender); int(p["GenderFemaleBit"], &o.person.genderFemaleBit)
             if let m = map(p["Personality"]) { o.person.personality = m }
+        }
+        if let m = j["MatchStats"] {
+            if let t = m["Type"]?.string { o.matchStats.type = t }
+            int(m["PersonIndex"], &o.matchStats.personIndex); int(m["Xg"], &o.matchStats.xg); int(m["Xa"], &o.matchStats.xa)
+            int(m["Distance"], &o.matchStats.distance); int(m["Rating"], &o.matchStats.rating); int(m["Shirt"], &o.matchStats.shirt)
+            int(m["Goals"], &o.matchStats.goals); int(m["Assists"], &o.matchStats.assists); int(m["Shots"], &o.matchStats.shots)
+            int(m["OnTarget"], &o.matchStats.onTarget); int(m["Passes"], &o.matchStats.passes)
+            int(m["PassesCompleted"], &o.matchStats.passesCompleted); int(m["PersonDbIndex"], &o.matchStats.personDbIndex)
         }
         if let p = j["Player"] {
             int(p["Ca"], &o.player.ca); int(p["Pa"], &o.player.pa); int(p["HomeRep"], &o.player.homeRep)

@@ -48,12 +48,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case players, shortlist, radar, squad, compare, staff, calibration
+    case players, shortlist, radar, squad, performance, compare, staff, calibration
     var id: String { rawValue }
     var title: String {
         switch self {
         case .players: "Players"
         case .squad: "Tactics & squad"
+        case .performance: "Performance"
         case .compare: "Compare teams"
         case .radar: "Growth & regens"
         case .staff: "Staff"
@@ -67,6 +68,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .shortlist: "star"
         case .radar: "chart.line.uptrend.xyaxis"
         case .squad: "sportscourt"
+        case .performance: "chart.bar.doc.horizontal"
         case .compare: "chart.bar"
         case .staff: "person.text.rectangle"
         case .calibration: "slider.horizontal.3"
@@ -75,7 +77,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     struct Group: Identifiable { let id: String; let items: [SidebarItem] }
     static let groups: [Group] = [
         Group(id: "Scouting", items: [.players, .shortlist, .radar]),
-        Group(id: "Club", items: [.squad, .compare, .staff]),
+        Group(id: "Club", items: [.squad, .performance, .compare, .staff]),
         Group(id: "Tools", items: [.calibration]),
     ]
 }
@@ -155,6 +157,7 @@ struct ContentView: View {
                     switch section ?? .players {
                     case .players: PlayersView(shortlistOnly: false)
                     case .squad: SquadView()
+                    case .performance: PerformanceView()
                     case .compare: TeamsCompareView()
                     case .radar: RadarView()
                     case .shortlist: PlayersView(shortlistOnly: true)

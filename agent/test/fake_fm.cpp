@@ -27,6 +27,9 @@ struct CLUB { virtual ~CLUB() {} uint8_t pad[0x100]; };
 struct COMP { virtual ~COMP() {} uint8_t pad[0x100]; };
 struct NATION { virtual ~NATION() {} uint8_t pad[0x80]; };
 }
+// One player's stats in one match. Laid out like FM27 Analyst's Windows map, but 8 bytes later, to check that
+// the scanner finds the shift on its own.
+struct GAME_MATCH_PLAYER_STATS { virtual ~GAME_MATCH_PLAYER_STATS() {} uint8_t pad[0x140]; };
 
 static_assert(sizeof(db::PlayerBlock) == 0x278, "player block");
 static_assert(sizeof(db::StaffBlock) == 0xF8, "staff block");
@@ -74,6 +77,7 @@ static void person(uint8_t *p, uint32_t uid, const char *first, const char *seco
     put<uint32_t>(p, 0x58, fmdate(2001, 100));
     put(p, 0x78, con);
     put<uint32_t>(p, 0x11C, uid);
+    put<uint32_t>(p, 0x8, uid + 50000);              // database index (match records point at it)
     put<uint8_t>(p, 0x129, female ? 0x10 : 0);
 }
 
@@ -138,6 +142,18 @@ int main() {
         put<uint8_t>(o, 0x10 + 0xC, 14);                     // WorkingWithYoungsters stored raw
         char fn[32]; snprintf(fn, sizeof fn, "Coach%d", i);
         person(o + 0xF8, 9000 + i, fn, "Staffer", nullptr, eng, contract(i < 5 ? first : other, 300, 2029, 2, 0), false);
+    }
+    // Match records: players 1000..1014 played 3 matches; one record exists twice (a copy).
+    std::vector<GAME_MATCH_PLAYER_STATS *> stats;
+    for (int i = 0; i < 15; i++) for (int k = 0; k < 3; k++) {
+        auto *m = new GAME_MATCH_PLAYER_STATS(); uint8_t *o = (uint8_t *)m; const int sh = 8;
+        put<uint32_t>(o, 0x18 + sh, 1000 + i + 50000);
+        put<float>(o, 0x1C + sh, 0.25f); put<float>(o, 0x24 + sh, 0.1f); put<float>(o, 0x68 + sh, 10500.0f + k);
+        put<int16_t>(o, 0x86 + sh, (int16_t)(650 + 10 * k)); put<uint8_t>(o, 0x8A + sh, (uint8_t)(i + 1));
+        put<uint8_t>(o, 0x8F + sh, k == 0 ? 1 : 0); put<uint8_t>(o, 0xA3 + sh, k == 1 ? 1 : 0);
+        put<uint8_t>(o, 0x94 + sh, 3); put<uint8_t>(o, 0x95 + sh, 1); put<uint8_t>(o, 0xBE + sh, 40); put<uint8_t>(o, 0xBF + sh, 32);
+        stats.push_back(m);
+        if (i == 0 && k == 0) { auto *c = new GAME_MATCH_PLAYER_STATS(*m); stats.push_back(c); }
     }
     // Squad lists: vector<person*> begin/end at team+0x38.
     auto list = [](db::TEAM *t, std::vector<void *> &v) {

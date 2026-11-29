@@ -452,6 +452,7 @@ struct PlayerDetail: View {
                 header(p)
                 abilityTiles(p)
                 if p.cond != nil || p.injr != nil { fitnessCard(p) }
+                if let apps = p.apps, apps > 0 { statsCard(p, apps) }
                 if let a = store.interest(for: row) { interestCard(a) }
                 if let meta { insightsCard(meta) }
                 if let meta { positionsAndRoles(p, meta) }
@@ -543,6 +544,38 @@ struct PlayerDetail: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fmCard()
+    }
+
+    /// Totals over the matches FM keeps in memory.
+    private func statsCard(_ p: Person, _ apps: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 14) {
+                statValue("Matches", "\(apps)")
+                statValue("Goals", "\(p.gls ?? 0)")
+                statValue("Assists", "\(p.ast ?? 0)")
+                statValue("xG", String(format: "%.1f", p.xg ?? 0))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Av rating").font(.caption).foregroundStyle(.secondary)
+                    RatingText(rating: p.rat ?? 0).font(.title3.weight(.semibold))
+                }
+                Spacer(minLength: 0)
+            }
+            let extra = [Performance.passPct(p).map { "\(Int($0.rounded()))% passes completed" },
+                         Performance.kmPerMatch(p).map { String(format: "%.1f km a match", $0) },
+                         p.sht.map { "\($0) shots, \(p.sot ?? 0) on target" }].compactMap { $0 }
+            if !extra.isEmpty { Text(extra.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
+            Text("Over the matches FM keeps in memory, as of the last scan.")
+                .font(.caption2).foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fmCard()
+    }
+
+    private func statValue(_ title: String, _ v: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(v).font(.title3.weight(.semibold)).monospacedDigit()
+        }
     }
 
     private func fitnessValue(_ title: String, _ v: Int?, _ level: Fitness.Level?) -> some View {

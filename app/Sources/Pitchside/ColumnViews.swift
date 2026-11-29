@@ -102,6 +102,16 @@ struct StatCell: View {
         case "jadedness":
             Text(p.jad.map { "\($0)" } ?? "—").monospacedDigit().foregroundStyle(.secondary)
                 .help("FM's raw jadedness value (higher = more in need of a rest). The scale is still being checked against the game.")
+        case "xg", "xa", "kmPerMatch":
+            Text(store.statValue(column, row).map { String(format: column.key == "kmPerMatch" ? "%.1f" : "%.2f", $0) } ?? "—")
+                .monospacedDigit()
+        case "avgRating":
+            if let r = p.rat {
+                Text(String(format: "%.2f", r)).monospacedDigit().foregroundStyle(FitnessColor.color(Performance.ratingLevel(r)))
+                    .help("Average match rating over \(p.apps ?? 0) matches")
+            } else { Text("—").foregroundStyle(.tertiary) }
+        case "passPct":
+            Text(Performance.passPct(p).map { "\(Int($0.rounded()))%" } ?? "—").monospacedDigit()
         case "injury":
             if let d = Fitness.daysOut(p, today: store.meta?.gameDate) {
                 Text("Out \(d)d").monospacedDigit().foregroundStyle(Theme.bad)

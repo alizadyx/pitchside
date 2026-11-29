@@ -30,6 +30,9 @@ public final class NativeScanner {
         var ownerClub: String?
         var condRaw: Int?, shpRaw: Int?, jadRaw: Int?, injHolder: UInt64 = 0, injCount = 0
         var injBack: String?, injEarliest: String?
+        var dbIndex: UInt32 = 0
+        var apps = 0, gls = 0, ast = 0, sht = 0, sot = 0, pas = 0, pcm = 0
+        var xg = 0.0, xa = 0.0, dst = 0.0, ratSum = 0.0
         var value: Int64 = -1, asking: Int64 = -1, wage: Int64 = -1
         var person: UInt64 = 0, objStart: UInt64 = 0, teamAddr: UInt64 = 0
         var attrs: [UInt8]?, hidden: [UInt8]?, personality: [UInt8]?, positions: [UInt8]?, staffAttrs: [UInt8]?
@@ -51,12 +54,15 @@ public final class NativeScanner {
         let playerTypes = Set(cfg.playerTypes), staffTypes = Set(cfg.staffTypes)
         if playerTypes.isEmpty { playerSet.remove(0) }
         if staffTypes.isEmpty { staffSet.remove(0) }
-        enum Kind { case player, staff, team }
+        enum Kind { case player, staff, team, stats }
         var wanted: [UInt64] = [], kinds: [Kind] = [], subs: [Int] = []
         for c in census.classes {
             let sub = c.subObject
             if sub == 0, let t = cfg.club.teamType, c.name == t {
                 wanted.append(c.vtable); kinds.append(.team); subs.append(0); continue
+            }
+            if sub == 0, c.name == cfg.matchStats.type {
+                wanted.append(c.vtable); kinds.append(.stats); subs.append(0); continue
             }
             let isPlayer: Bool
             if let n = c.name, let pinned = cfg.playerTypeOffsets[n] { isPlayer = sub == pinned }
@@ -64,7 +70,7 @@ public final class NativeScanner {
             let isStaff = !isPlayer && staffSet.contains(sub) && (staffTypes.isEmpty || (c.name.map(staffTypes.contains) ?? false))
             if isPlayer || isStaff { wanted.append(c.vtable); kinds.append(isPlayer ? .player : .staff); subs.append(sub) }
         }
-        guard !wanted.isEmpty else {
+        guard kinds.contains(.player) || kinds.contains(.staff) else {
             let named = census.classes.filter { $0.name != nil }
             let db = named.filter { $0.name!.hasPrefix("N2db") }
             let top = db.sorted { $0.count > $1.count }.prefix(6).map { "\($0.name!) ×\($0.count) @0x\(String($0.subObject, radix: 16))" }
@@ -83,11 +89,12 @@ public final class NativeScanner {
                           p.attributes + (p.attributeMap.map(\.1) + p.hiddenMap.map(\.1)).max()!].max()! + 16
         let staffSpan = [s.ca, s.pa, s.currentRep, s.worldRep, s.attributes + (s.attributeMap.map(\.1).max() ?? 0)].max()! + 16
 
-        var teamObjs: [UInt64] = []
+        var teamObjs: [UInt64] = [], statObjs: [UInt64] = []
         var personHits: [(addr: UInt64, sub: Int, player: Bool)] = []
         for h in hits {
             switch kinds[h.index] {
             case .team: teamObjs.append(h.address)
+            case .stats: statObjs.append(h.address)
             case .player: personHits.append((h.address, subs[h.index], true))
             case .staff: personHits.append((h.address, subs[h.index], false))
             }
@@ -128,6 +135,7 @@ public final class NativeScanner {
             r.first = ptr(u64(b, sub + pe.firstName)); r.second = ptr(u64(b, sub + pe.secondName))
             r.common = ptr(u64(b, sub + pe.commonName)); r.nationPtr = ptr(u64(b, sub + pe.nation))
             r.contract = ptr(u64(b, sub + pe.contract))
+            r.dbIndex = u32(b, sub + cfg.matchStats.personDbIndex)
             r.dob = FMDate.iso(u32(b, sub + pe.dob))
             r.personality = pe.personality.map { let x = b[safe: sub + $0.1]; return (1...20).contains(x) ? x : 0 }
             if h.player { players[uid] = r } else { staff[uid] = r }
@@ -205,6 +213,8 @@ public final class NativeScanner {
         // Injuries still running on the game date.
         progress?(0.88, "Reading injuries…")
         let injured = try readInjuries(kept.filter(\.isPlayer), gameDate: gameDate)
+        progress?(0.9, "Reading match stats…")
+        let stats = try readMatchStats(statObjs, players: kept.filter(\.isPlayer))
 
         // Your club's next fixture: its top senior team's schedule.
         var nextMatch: String?
@@ -231,10 +241,11 @@ public final class NativeScanner {
                               playerAttrKeys: p.attributeMap.map(\.0), hiddenKeys: p.hiddenMap.map(\.0),
                               personalityKeys: pe.personality.map(\.0), positionKeys: p.positionKeys,
                               staffAttrKeys: s.attributeMap.map(\.0), warnings: warnings, nextMatch: nextMatch,
-                              fitness: p.condition > 0 ? true : nil)
+                              fitness: p.condition > 0 ? true : nil, matchStats: stats.records > 0 ? stats.records : nil)
         let export = ExportFile(meta: meta, players: kept.filter(\.isPlayer).map(person), staff: kept.filter { !$0.isPlayer }.map(person))
         var diag = diagnostics(census: census, players: pCount, staff: sCount, skippedGender: skippedGender, rejected: rejected,
                                ms: ms, squads: squadSummary, rejects: rejects)
+        diag += "\nMatch stats: \(stats.summary)\n"
         diag += fitnessSample(kept.filter { $0.isPlayer && $0.club != nil && $0.club == myClub }, injured: injured)
         progress?(1, "Scan finished")
         return Result(export: export, diagnostics: diag, players: pCount, staff: sCount)
@@ -331,6 +342,62 @@ public final class NativeScanner {
         return injured.count
     }
 
+    /// Match stat records: each points at a person by database index. The field block is checked at
+    /// several shifts and the one where most records are plausible wins (the Mac layout may differ from
+    /// the Windows map). Duplicate copies of one record are counted once.
+    func readMatchStats(_ objs: [UInt64], players: [Rec]) throws -> (records: Int, summary: String) {
+        guard !objs.isEmpty else { return (0, "no \(cfg.matchStats.type) objects in memory") }
+        let m = cfg.matchStats
+        var byIndex: [UInt32: Rec] = [:]
+        for r in players where r.dbIndex != 0 { byIndex[r.dbIndex] = r }
+        let shifts = Array(stride(from: -0x10, through: 0x40, by: 4))
+        let fields = [m.personIndex, m.xg, m.xa, m.distance, m.rating, m.shirt, m.goals, m.assists, m.shots, m.onTarget,
+                      m.passes, m.passesCompleted]
+        let span = fields.max()! + 4 + shifts.last!
+        // Find the shift on a sample, then read everything.
+        let sample = try mem.gather(objs.prefix(4000).map { ($0, span) }).compactMap { $0 }
+        func plausible(_ b: [UInt8], _ sh: Int) -> Bool {
+            guard m.personIndex + sh >= 0, byIndex[u32(b, m.personIndex + sh)] != nil else { return false }
+            let r = i16(b, m.rating + sh)
+            return (100...1000).contains(r) && (0...99).contains(Int(b[safe: m.shirt + sh]))
+        }
+        var best = (shift: 0, hits: -1)
+        for sh in shifts {
+            let hits = sample.filter { plausible($0, sh) }.count
+            if hits > best.hits || (hits == best.hits && sh == 0) { best = (sh, hits) }
+        }
+        let rate = sample.isEmpty ? 0 : Double(best.hits) / Double(sample.count)
+        guard best.hits > 0, rate >= 0.2 else {
+            return (0, "\(objs.count) records, but none matched the expected layout (best shift \(best.shift), \(best.hits) of \(sample.count)); stats skipped")
+        }
+        let sh = best.shift
+        var seen = Set<Int>(), used = 0, dupes = 0
+        var start = 0
+        while start < objs.count {
+            let slice = objs[start..<min(start + 20_000, objs.count)]
+            start += slice.count
+            for b in try mem.gather(slice.map { ($0, span) }) {
+                guard let b, plausible(b, sh), let r = byIndex[u32(b, m.personIndex + sh)] else { continue }
+                let key = Array(b[(m.personIndex + sh)..<min(b.count, m.passesCompleted + sh + 1)])
+                if !seen.insert(key.hashValue).inserted { dupes += 1; continue }
+                used += 1
+                r.apps += 1
+                r.gls += Int(b[safe: m.goals + sh]); r.ast += Int(b[safe: m.assists + sh])
+                r.sht += Int(b[safe: m.shots + sh]); r.sot += Int(b[safe: m.onTarget + sh])
+                r.pas += Int(b[safe: m.passes + sh]); r.pcm += Int(b[safe: m.passesCompleted + sh])
+                let xg = f32(b, m.xg + sh), xa = f32(b, m.xa + sh), d = f32(b, m.distance + sh)
+                if xg.isFinite, (0...10).contains(xg) { r.xg += xg }
+                if xa.isFinite, (0...10).contains(xa) { r.xa += xa }
+                // metres or km per match: anything over 100 is metres
+                if d.isFinite, d > 0, d < 20_000 { r.dst += d > 100 ? d / 1000 : d }
+                r.ratSum += Double(i16(b, m.rating + sh)) / 100
+            }
+        }
+        let withApps = players.filter { $0.apps > 0 }.count
+        return (used, "\(objs.count) records, layout shift \(sh >= 0 ? "+" : "")\(sh) (\(best.hits) of \(sample.count) sampled matched), "
+            + "\(used) used, \(dupes) duplicates skipped, \(withApps) players with matches")
+    }
+
     /// Raw fitness values of your own players, to check the offsets against the game.
     func fitnessSample(_ mine: [Rec], injured: Int) -> String {
         guard cfg.player.condition > 0 else { return "" }
@@ -371,6 +438,12 @@ public final class NativeScanner {
             if let c = r.shpRaw, (0...10000).contains(c) { x.shp = Int((Double(c) / 100).rounded()) }
             if let j = r.jadRaw, (0...10000).contains(j) { x.jad = j }
             x.injr = r.injBack; x.inje = r.injEarliest
+            if r.apps > 0 {
+                x.apps = r.apps; x.gls = r.gls; x.ast = r.ast; x.sht = r.sht; x.sot = r.sot; x.pas = r.pas; x.pcm = r.pcm
+                x.xg = (r.xg * 100).rounded() / 100; x.xa = (r.xa * 100).rounded() / 100
+                x.dst = (r.dst * 10).rounded() / 10
+                x.rat = (r.ratSum / Double(r.apps) * 100).rounded() / 100
+            }
         } else {
             x.s = r.staffAttrs
             x.job = Self.jobs[r.job] ?? "Staff"
@@ -542,6 +615,7 @@ public final class NativeScanner {
     // MARK: helpers
 
     func u16(_ b: [UInt8], _ o: Int) -> Int { o >= 0 && o + 2 <= b.count ? Int(b[o]) | Int(b[o + 1]) << 8 : 0 }
+    func f32(_ b: [UInt8], _ o: Int) -> Double { Double(Float(bitPattern: u32(b, o))) }
     func i16(_ b: [UInt8], _ o: Int) -> Int { Int(Int16(truncatingIfNeeded: u16(b, o))) }
     func u32(_ b: [UInt8], _ o: Int) -> UInt32 {
         guard o >= 0, o + 4 <= b.count else { return 0 }

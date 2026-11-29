@@ -59,14 +59,26 @@ public enum StatColumns {
         General(key: "sharpness", title: "Sharpness"),
         General(key: "jadedness", title: "Jadedness"),
         General(key: "injury", title: "Injury"),
+        General(key: "apps", title: "Matches"),
+        General(key: "goals", title: "Goals"),
+        General(key: "assists", title: "Assists"),
+        General(key: "xg", title: "xG"),
+        General(key: "xa", title: "xA"),
+        General(key: "avgRating", title: "Av rating"),
+        General(key: "passPct", title: "Pass %"),
+        General(key: "kmPerMatch", title: "Km/match"),
     ]
 
     /// Columns grouped for the column menu. Hidden and personality groups only when the scan has them.
     public static func catalog(meta: ExportMeta?, includeHidden: Bool) -> [(String, [StatColumn])] {
         let fitness = meta?.fitness == true
-        var out: [(String, [StatColumn])] = [("General", general.filter { !Fitness.columnKeys.contains($0.key) }
+        var out: [(String, [StatColumn])] = [("General", general.filter { !Fitness.columnKeys.contains($0.key) && !Performance.columnKeys.contains($0.key) }
                                                 .map { StatColumn(.general, $0.key) })]
         if fitness { out.append(("Fitness", ["condition", "sharpness", "jadedness", "injury"].map { StatColumn(.general, $0) })) }
+        if (meta?.matchStats ?? 0) > 0 {
+            out.append(("Match stats", ["apps", "goals", "assists", "xg", "xa", "avgRating", "passPct", "kmPerMatch"]
+                .map { StatColumn(.general, $0) }))
+        }
         let attrs = Set(meta?.playerAttrKeys ?? [])
         func group(_ name: String, _ keys: [String]) {
             let present = keys.filter { attrs.isEmpty || attrs.contains($0) }
@@ -159,6 +171,14 @@ public struct StatReader: Sendable {
             case "sharpness": return p.shp.map(Double.init)
             case "jadedness": return p.jad.map(Double.init)
             case "injury": return Fitness.daysOut(p, today: meta.gameDate).map(Double.init)
+            case "apps": return p.apps.map(Double.init)
+            case "goals": return p.apps == nil ? nil : Double(p.gls ?? 0)
+            case "assists": return p.apps == nil ? nil : Double(p.ast ?? 0)
+            case "xg": return p.xg
+            case "xa": return p.xa
+            case "avgRating": return p.rat
+            case "passPct": return Performance.passPct(p)
+            case "kmPerMatch": return Performance.kmPerMatch(p)
             default: return nil
             }
         }

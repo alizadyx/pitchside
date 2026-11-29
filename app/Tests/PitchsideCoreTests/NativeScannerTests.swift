@@ -112,6 +112,30 @@ final class NativeScannerTests: XCTestCase {
         XCTAssertEqual(Fitness.conditionLevel(64), .bad)
     }
 
+    func testPerformanceNotes() {
+        let meta = ExportMeta(scannedAt: nil, gameDate: "2028-03-01", offsetsVersion: nil, offsetsVerified: nil, plugin: nil,
+                              scanMs: nil, playerAttrKeys: [], hiddenKeys: [], personalityKeys: [], positionKeys: [],
+                              staffAttrKeys: [], warnings: nil)
+        func person(_ id: UInt32, _ name: String, apps: Int, gls: Int, xg: Double, rat: Double) -> Person {
+            var p = Person(id: id, n: name, ca: 100, pa: 100)
+            p.apps = apps; p.gls = gls; p.xg = xg; p.rat = rat; p.ast = 0; p.xa = 0.2; p.pas = 100; p.pcm = 85
+            return p
+        }
+        let people = [person(1, "Striker", apps: 10, gls: 8, xg: 4.5, rat: 7.3),
+                      person(2, "Wasteful", apps: 10, gls: 1, xg: 4.0, rat: 6.3),
+                      person(3, "Sub", apps: 1, gls: 2, xg: 0.2, rat: 8.0)]
+        let rows = RowBuilder.players(people, meta: meta, reference: Ages.date("2028-03-01")!, shortlist: [], growth: [:], previousIds: nil)
+        let notes = Performance.notes(rows)
+        XCTAssertTrue(notes.contains { $0.name == "Striker" && $0.text.hasPrefix("Top scorer") })
+        XCTAssertTrue(notes.contains { $0.name == "Striker" && $0.text.hasPrefix("Finishing above") })
+        XCTAssertTrue(notes.contains { $0.name == "Wasteful" && $0.text.hasPrefix("Missing chances") })
+        XCTAssertTrue(notes.contains { $0.name == "Wasteful" && $0.text.hasPrefix("Struggling") })
+        XCTAssertFalse(notes.contains { $0.name == "Sub" })          // one match isn't enough
+        var p = Person(id: 9, n: "X", ca: 1, pa: 1); p.pas = 50; p.pcm = 40; p.dst = 33; p.apps = 3
+        XCTAssertEqual(Performance.passPct(p), 80)
+        XCTAssertEqual(Performance.kmPerMatch(p), 11)
+    }
+
     func testRejectsImplausibleAbility() throws {
         let m = FakeMemory()
         m.regions = [(0x10000, [UInt8](repeating: 0, count: 0x1000))]

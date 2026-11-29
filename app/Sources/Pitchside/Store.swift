@@ -43,6 +43,10 @@ final class Store {
     private var timer: Timer?
     // Native reader (agent inside FM)
     var agentLink: AgentLink = .unknown
+    // Stats imported from an FM save
+    var saveStats: SaveStats?
+    var saveImport: (progress: Double, message: String)?
+    var saveImportError: String?
     var nativeScanning = false
     var pingInFlight = false
     var ticks = 0
@@ -362,6 +366,7 @@ final class Store {
         filter.gender = genderFilter
         staffFilter.gender = genderFilter
         addFitnessColumnsOnce()
+        loadSaveStats()
         loadReport()
         startPolling()
         reload()

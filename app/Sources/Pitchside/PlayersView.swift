@@ -453,6 +453,7 @@ struct PlayerDetail: View {
                 abilityTiles(p)
                 if p.cond != nil || p.injr != nil { fitnessCard(p) }
                 if let apps = p.apps, apps > 0 { statsCard(p, apps) }
+                if let save = store.saveStats { CareerCard(uid: p.id, stats: save) }
                 if let a = store.interest(for: row) { interestCard(a) }
                 if let meta { insightsCard(meta) }
                 if let meta { positionsAndRoles(p, meta) }

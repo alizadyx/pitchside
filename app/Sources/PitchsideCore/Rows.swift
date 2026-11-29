@@ -4,7 +4,7 @@ import Foundation
 /// recompute role scores or ages on every comparison).
 public struct PlayerRow: Identifiable, Sendable, Hashable {
     public var id: UInt32 { person.id }
-    public let person: Person
+    public var person: Person
     public var name: String { person.n }
     public var club: String { person.club ?? "" }
     public var division: String { person.div ?? "" }

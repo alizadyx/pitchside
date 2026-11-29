@@ -136,6 +136,30 @@ final class NativeScannerTests: XCTestCase {
         XCTAssertEqual(Performance.kmPerMatch(p), 11)
     }
 
+    func testSaveStatsLoad() throws {
+        let json = """
+        {"file":"Test.fm","build":"27","gameDate":"2029-07-01","exportedAt":"x",
+         "career":{"7":[[2027,"Horsham","club",30,4,2800,5,2,3.5,1.2,34,6.9,1,40,15,900,800,30,20,10,300.5,3,0,0],
+                        [2028,"Horsham","club",20,0,1800,2,1,1.0,0.5,20,7.1,0,10,4,500,450,10,5,5,200.0,1,0,0],
+                        [2028,"Dartford","club",5,1,450,1,0,0.4,0.1,6,6.5,0,3,1,100,80,2,1,1,50.0,0,0,0],
+                        [2028,"Horsham","friendly",2,0,180,0,0,0,0,2,6.8,0,0,0,40,35,0,0,0,20.0,0,0,0]]},
+         "current":{"7":["Horsham",1,0,90,1,0,0.5,0.1,1,7.5,1,2,1,30,28,1,1,0,10.2,0,0,0]},
+         "matches":{"7":[["2029-06-01","Chester",90,1,0,7.5,30,28],["2029-06-08","Aldershot Town",70,0,0,6.4,16,15]]}}
+        """
+        let s = try SaveStats.load(Data(json.utf8))
+        XCTAssertEqual(s.lastSeasonYear, 2028)
+        XCTAssertEqual(SaveStats.lastSeason(gameDate: "2029-03-15"), 2027)
+        let last = try XCTUnwrap(s.season(7, year: 2028))
+        XCTAssertEqual(last.apps, 26)                    // both clubs, friendlies left out
+        XCTAssertEqual(last.goals, 3)
+        XCTAssertEqual(last.rating, (7.1 * 20 + 6.5 * 6) / 26, accuracy: 0.001)
+        XCTAssertEqual(s.careerTotal(7)?.apps, 60)
+        XCTAssertEqual(s.current[7]?.line.goals, 1)
+        XCTAssertEqual(s.matches[7]?.first?.opponent, "Aldershot Town")   // newest first
+        let p = last.applied(to: Person(id: 7, n: "A", ca: 1, pa: 1))
+        XCTAssertEqual(p.apps, 26); XCTAssertEqual(p.gls, 3)
+    }
+
     func testRejectsImplausibleAbility() throws {
         let m = FakeMemory()
         m.regions = [(0x10000, [UInt8](repeating: 0, count: 0x1000))]

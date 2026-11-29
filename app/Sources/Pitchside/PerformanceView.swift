@@ -30,28 +30,62 @@ struct PerfRow: Identifiable, Hashable {
     }
 }
 
-/// Your squad's match stats from the matches FM keeps in memory, with notes on who stands out.
+/// Where the Performance numbers come from.
+enum PerfSource: String, CaseIterable, Identifiable {
+    case thisSeason = "This season", lastSeason = "Last season", career = "Career", memory = "Recent (live)"
+    var id: String { rawValue }
+}
+
+/// Your squad's stats, from an imported save (season, career) or from FM's memory (recent matches),
+/// with notes on who stands out.
 struct PerformanceView: View {
     @Environment(Store.self) private var store
     @State private var sort: [KeyPathComparator<PerfRow>] = [KeyPathComparator(\PerfRow.apps, order: .reverse)]
     @State private var selection: UInt32?
+    @AppStorage("perfSource") private var sourceRaw = PerfSource.thisSeason.rawValue
 
     var body: some View {
-        let squad = store.squadRows
-        Group {
+        let source = PerfSource(rawValue: sourceRaw) ?? .thisSeason
+        VStack(spacing: 0) {
+            SaveImportBar(source: $sourceRaw)
+            Divider()
             if store.myClub.isEmpty {
                 empty("Set your club in Tactics & squad first.")
-            } else if (store.meta?.matchStats ?? 0) == 0 {
-                empty("No match stats in this scan. They come from the native reader: start FM with Pitchside's launch option, load your save and scan again.")
+            } else if source == .memory && (store.meta?.matchStats ?? 0) == 0 {
+                empty("No live match stats in this scan. They come from the native reader and only cover matches played since the save was loaded. Season and career stats come from an imported save.")
+            } else if source != .memory && store.saveStats == nil {
+                empty("Import your save to see this season's and career stats. Pitchside reads them from the .fm file; the save isn't changed.")
             } else {
-                content(squad)
+                content(rows(source), source: source)
             }
         }
         .navigationTitle("Performance")
         .profileInspector($selection)
     }
 
-    private func content(_ squad: [PlayerRow]) -> some View {
+    /// The squad with the chosen stats in the match-stat fields.
+    private func rows(_ source: PerfSource) -> [PlayerRow] {
+        let squad = store.squadRows
+        guard source != .memory, let s = store.saveStats else { return squad }
+        return squad.map { r in
+            var p = r.person
+            p.apps = nil; p.gls = nil; p.ast = nil; p.sht = nil; p.sot = nil; p.pas = nil; p.pcm = nil
+            p.xg = nil; p.xa = nil; p.dst = nil; p.rat = nil
+            let line: SaveStats.Line?
+            switch source {
+            case .thisSeason: line = s.current[r.id]?.line
+            case .lastSeason: line = s.lastSeasonYear.flatMap { s.season(r.id, year: $0) }
+            case .career: line = s.careerTotal(r.id)
+            case .memory: line = nil
+            }
+            if let line { p = line.applied(to: p) }
+            var x = r
+            x.person = p
+            return x
+        }
+    }
+
+    private func content(_ squad: [PlayerRow], source: PerfSource) -> some View {
         let rows = squad.map(PerfRow.init).sorted(using: sort)
         let notes = Performance.notes(squad)
         return VStack(alignment: .leading, spacing: 0) {
@@ -65,9 +99,21 @@ struct PerformanceView: View {
                 Divider()
             }
             table(rows)
-            Text("Totals over the matches FM keeps in memory for \(store.myClub), as of the last scan. Usually this season's recent games, not a full career.")
+            Text(footnote(source))
                 .font(.caption).foregroundStyle(.secondary)
                 .padding(.horizontal, 12).padding(.vertical, 6)
+        }
+    }
+
+    private func footnote(_ source: PerfSource) -> String {
+        let save = store.saveStats.map { "save \($0.file)" + ($0.gameDate.map { ", game date \(DateText.dayMonth($0)) \($0.prefix(4))" } ?? "") } ?? ""
+        switch source {
+        case .thisSeason: return "All competitions this season, from the \(save). Import again after playing to update."
+        case .lastSeason:
+            let y = store.saveStats?.lastSeasonYear.map { String(format: "%d/%02d", $0, ($0 + 1) % 100) } ?? ""
+            return "League, cup and continental matches in \(y), at any club, from the \(save)."
+        case .career: return "League, cup and continental matches over each player's whole career, from the \(save)."
+        case .memory: return "Matches FM holds in memory for \(store.myClub), as of the last scan: only those played since the save was loaded."
         }
     }
 
@@ -168,5 +214,38 @@ struct NoteCard: View {
         case .bad: Theme.bad
         case .info: Theme.info
         }
+    }
+}
+
+/// Source picker plus the save import button and its progress.
+struct SaveImportBar: View {
+    @Environment(Store.self) private var store
+    @Binding var source: String
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Picker("", selection: $source) {
+                ForEach(PerfSource.allCases) { Text($0.rawValue).tag($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 420)
+            Spacer(minLength: 8)
+            if let job = store.saveImport {
+                ProgressView(value: job.progress).frame(width: 120)
+                Text(job.message).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            } else {
+                if let e = store.saveImportError {
+                    Label(e, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Theme.bad)
+                        .lineLimit(2).help(e)
+                } else if let s = store.saveStats {
+                    Text("Save: \(s.file)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .help("Imported \(s.exportedAt ?? "") · FM build \(s.build)")
+                }
+                Button(store.saveStats == nil ? "Import save…" : "Re-import…") { store.importSave() }
+                    .help("Read season and career stats from an FM save (.fm). Save in FM first so the file is current.")
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
     }
 }

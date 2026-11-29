@@ -58,3 +58,10 @@ downloads the official .NET 6 runtime for arm64 directly from Microsoft.
 Football Manager is a trademark of Sports Interactive Limited and SEGA. Pitchside is not affiliated with
 or endorsed by them. No game files or game data are included. The interop assemblies BepInEx generates
 from your own installation stay on your Mac and must not be redistributed.
+
+## fmsave (save import)
+
+Save import uses [fmsave](https://github.com/rhiever/fmsave) 0.14.9 (MIT, © Randal S. Olson). It is not bundled:
+on first import Pitchside installs it from PyPI into a private Python environment in
+`~/Library/Application Support/Pitchside/save-reader`. `app/Resources/SaveReader/export_save.py` is
+Pitchside's own script that calls it.

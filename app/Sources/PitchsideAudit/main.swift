@@ -11,6 +11,19 @@ if args.count == 6, args[1] == "rotation" {
     catch { print("failed: \(error)") }
     exit(0)
 }
+if args.count >= 3, args[1] == "savestats" {
+    // PitchsideAudit savestats <save-stats.json> [uid]: load an imported save summary.
+    let t = Date()
+    do {
+        let s = try SaveStats.load(Data(contentsOf: URL(fileURLWithPath: args[2])))
+        print("loaded in \(Int(Date().timeIntervalSince(t) * 1000)) ms: career \(s.career.count), current \(s.current.count), matches \(s.matches.count), last season \(s.lastSeasonYear ?? 0)")
+        if args.count > 3, let uid = UInt32(args[3]) {
+            for r in s.career[uid] ?? [] { print(r.label, r.club, r.group, r.line.apps, r.line.goals, r.line.rating) }
+            if let y = s.lastSeasonYear, let l = s.season(uid, year: y) { print("last season", l.apps, l.goals, l.assists, l.rating) }
+        }
+    } catch { print("failed: \(error)"); exit(1) }
+    exit(0)
+}
 if args.count >= 4, args[1] == "agentscan" {
     // PitchsideAudit agentscan <socket> <offsets.json> [out.json]: scan through the in-game agent.
     do {

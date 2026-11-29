@@ -167,8 +167,10 @@ Patches can move data around in memory. If a scan finds very few players, or val
 - A club's league is the league of its highest-reputation team.
 - **Condition, sharpness and injuries** come from the native reader only (not the BepInEx fallback), and are
   as of the last scan. Morale isn't read yet.
-- **Match stats** (Performance screen, Match stats columns) are totals over the matches FM keeps in memory,
-  usually this season's recent games rather than a full career. Native reader only.
+- **Season and career stats** come from importing your save (Performance → Import save…), read with
+  [fmsave](https://github.com/rhiever/fmsave). It needs Python 3.12 or newer (`brew install python`); the
+  first import installs fmsave into a private environment. Save in FM first so the file is current.
+- **Live match stats** (Performance → Recent) cover only matches played since the save was loaded. Native reader only.
 - **Tactics advice comes from attributes only.** It doesn't know your opponents, your players' morale or
   how they've been playing, so treat it as a starting point and adjust in-game.
 - Out of Possession roles are scored on their key attributes only (FM's role cards list up to eight and

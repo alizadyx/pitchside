@@ -46,6 +46,9 @@
       "Controversy": "0x47"
     }
   },
+  "MatchStats": {
+    "PersonDbIndex": "0x118"
+  },
   "Player": {
     "Ca": "0x25C",
     "Pa": "0x25E",

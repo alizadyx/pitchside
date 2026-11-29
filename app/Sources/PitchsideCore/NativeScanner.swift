@@ -446,8 +446,15 @@ public final class NativeScanner {
         let ranked = counts.sorted { $0.value > $1.value }
         report += "\n  best person offsets (from the person, hits): " + ranked.prefix(8)
             .map { "\($0.key >= 0 ? "+" : "-")0x\(String(abs($0.key), radix: 16)):\($0.value)" }.joined(separator: " ")
-        guard let top = ranked.first, top.value >= 10, top.value >= 3 * (ranked.dropFirst().first?.value ?? 0) else { return nil }
-        return top.key
+        // FM keeps the number in two places (person+0x118 and a copy further on), so the top two can be
+        // close; what matters is that they stand well clear of the rest. Prefer the configured one, then
+        // the one nearest the person's start.
+        guard let top = ranked.first, top.value >= 10 else { return nil }
+        let third = ranked.dropFirst(2).first?.value ?? 0
+        guard top.value >= 2 * third else { return nil }
+        let leaders = ranked.prefix(2).filter { $0.value * 10 >= top.value * 8 }.map(\.key)
+        if leaders.contains(cfg.matchStats.personDbIndex) { return cfg.matchStats.personDbIndex }
+        return leaders.min { abs($0) < abs($1) } ?? top.key
     }
 
     /// When the layout doesn't match: which offsets of a record hold something that points at a player

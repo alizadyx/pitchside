@@ -327,7 +327,7 @@ public final class NativeScanner {
 
     func cString(_ b: [UInt8]) -> String? {
         let n = b.firstIndex(of: 0) ?? b.count
-        guard n > 0, let s = String(validating: b[0..<n], as: UTF8.self) else { return nil }
+        guard n > 0, let s = String(bytes: b[0..<n], encoding: .utf8) else { return nil }
         let t = s.trimmingCharacters(in: .whitespaces)
         return t.isEmpty ? nil : t
     }

@@ -368,7 +368,8 @@ public final class NativeScanner {
         }
         let rate = sample.isEmpty ? 0 : Double(best.hits) / Double(sample.count)
         guard best.hits > 0, rate >= 0.2 else {
-            return (0, "\(objs.count) records, but none matched the expected layout (best shift \(best.shift), \(best.hits) of \(sample.count)); stats skipped")
+            return (0, "\(objs.count) records, but none matched the expected layout (best shift \(best.shift), \(best.hits) of \(sample.count)); stats skipped"
+                + (try layoutProbe(objs, players: players)))
         }
         let sh = best.shift
         var seen = Set<Int>(), used = 0, dupes = 0
@@ -396,6 +397,61 @@ public final class NativeScanner {
         let withApps = players.filter { $0.apps > 0 }.count
         return (used, "\(objs.count) records, layout shift \(sh >= 0 ? "+" : "")\(sh) (\(best.hits) of \(sample.count) sampled matched), "
             + "\(used) used, \(dupes) duplicates skipped, \(withApps) players with matches")
+    }
+
+    /// When the layout doesn't match: which offsets of a record hold something that points at a player
+    /// (pointer to the object or person, database index, unique id), where a 1–10 rating could sit,
+    /// and a hex dump of a few records and players, so the layout can be worked out.
+    func layoutProbe(_ objs: [UInt64], players: [Rec]) throws -> String {
+        let span = 0x180
+        let recs = try mem.gather(objs.prefix(2000).map { ($0, span) }).compactMap { $0 }
+        var ptrs = Set<UInt64>(), idx = Set<UInt32>(), uids = Set<UInt32>()
+        for r in players { ptrs.insert(r.objStart); ptrs.insert(r.person); idx.insert(r.dbIndex); uids.insert(r.uid) }
+        idx.remove(0)
+        var out = "\n  probe over \(recs.count) records (offset: hits)\n"
+        var line = "  pointer to a player:"
+        for off in stride(from: 0, to: span - 7, by: 8) {
+            let n = recs.filter { ptrs.contains(u64($0, off)) }.count
+            if n > recs.count / 20 { line += " +0x\(String(off, radix: 16)):\(n)" }
+        }
+        out += line + "\n"
+        line = "  person db index:"
+        var line2 = "  person uid:"
+        for off in stride(from: 0, to: span - 3, by: 2) {
+            let n = recs.filter { idx.contains(u32($0, off)) }.count
+            if n > recs.count / 20 { line += " +0x\(String(off, radix: 16)):\(n)" }
+            let k = recs.filter { uids.contains(u32($0, off)) }.count
+            if k > recs.count / 20 { line2 += " +0x\(String(off, radix: 16)):\(k)" }
+        }
+        out += line + "\n" + line2 + "\n"
+        line = "  i16 in 100...1000 (rating ×100?):"
+        for off in stride(from: 0, to: span - 1, by: 2) {
+            let n = recs.filter { (100...1000).contains(i16($0, off)) }.count
+            if n > recs.count * 8 / 10 { line += " +0x\(String(off, radix: 16)):\(n)" }
+        }
+        out += line + "\n"
+        line = "  f32 in 1...10 (rating?):"
+        var line3 = "  f32 in 3000...16000 (metres?):"
+        for off in stride(from: 0, to: span - 3, by: 4) {
+            let n = recs.filter { let f = f32($0, off); return f >= 1 && f <= 10 }.count
+            if n > recs.count * 8 / 10 { line += " +0x\(String(off, radix: 16)):\(n)" }
+            let d = recs.filter { let f = f32($0, off); return f >= 3000 && f <= 16000 }.count
+            if d > recs.count / 2 { line3 += " +0x\(String(off, radix: 16)):\(d)" }
+        }
+        out += line + "\n" + line3 + "\n"
+        func hexdump(_ b: [UInt8], _ n: Int) -> String {
+            stride(from: 0, to: min(n, b.count), by: 16).map { o in
+                "    \(String(format: "%03X", o)): " + b[o..<min(o + 16, b.count)].map { String(format: "%02X", $0) }.joined(separator: " ")
+            }.joined(separator: "\n")
+        }
+        for (i, r) in recs.prefix(3).enumerated() { out += "  record \(i):\n" + hexdump(r, span) + "\n" }
+        let sample = players.sorted { $0.ca > $1.ca }.prefix(3)
+        let blocks = try mem.gather(sample.map { ($0.person, 0x20) })
+        for (r, b) in zip(sample, blocks) {
+            out += "  player \(r.name ?? "?") uid \(r.uid) obj 0x\(String(r.objStart, radix: 16)) person 0x\(String(r.person, radix: 16)):\n"
+                + (b.map { hexdump($0, 0x20) } ?? "    unreadable") + "\n"
+        }
+        return out
     }
 
     /// Raw fitness values of your own players, to check the offsets against the game.

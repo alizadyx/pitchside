@@ -364,11 +364,13 @@ public final class NativeScanner {
         let idxRaw = try mem.gather(objs.map { ($0 + UInt64(m.personIndex + pre), 4) })
         let wanted = Set(idxRaw.compactMap { $0.map { u32($0, 0) } }.filter { $0 != 0 && $0 != .max })
         var indexNote = "person index at person+0x\(String(m.personDbIndex, radix: 16)) (configured)"
-        if let rel = try findPersonIndex(wanted, players: players) {
+        var report = ""
+        if let rel = try findPersonIndex(wanted, players: players, report: &report) {
             let vals = try mem.gather(players.map { (UInt64(Int64($0.person) + Int64(rel)), 4) })
             for (r, v) in zip(players, vals) { r.dbIndex = v.map { u32($0, 0) } ?? 0 }
             indexNote = "person index found at person\(rel >= 0 ? "+" : "-")0x\(String(abs(rel), radix: 16))"
         }
+        indexNote += report
         var byIndex: [UInt32: Rec] = [:]
         for r in players where r.dbIndex != 0 { byIndex[r.dbIndex] = r }
         let shifts = Array(stride(from: -0x10, through: 0x40, by: 4))
@@ -421,11 +423,13 @@ public final class NativeScanner {
     }
 
     /// The offset (from the person sub-object) where most players hold one of the records' person numbers.
-    /// Reads 0x600 bytes of each player object in slices and stops once one offset clearly wins.
-    func findPersonIndex(_ wanted: Set<UInt32>, players: [Rec]) throws -> Int? {
+    /// Reads 0x800 bytes of each player object (2-byte steps) and keeps the counts for the diagnostics.
+    func findPersonIndex(_ wanted: Set<UInt32>, players: [Rec], report: inout String) throws -> Int? {
+        let lo = wanted.min() ?? 0, hi = wanted.max() ?? 0
+        report = "\n  record person numbers: \(wanted.count) distinct, \(lo)...\(hi); players scanned \(players.count)"
         guard wanted.count >= 20 else { return nil }
         var counts: [Int: Int] = [:]
-        let span = 0x600
+        let span = 0x800
         var start = 0
         while start < players.count {
             let slice = Array(players[start..<min(start + 20_000, players.count)])
@@ -433,14 +437,15 @@ public final class NativeScanner {
             for (r, b) in zip(slice, try mem.gather(slice.map { ($0.objStart, span) })) {
                 guard let b else { continue }
                 let sub = Int(r.person - r.objStart)
-                for off in stride(from: 0, to: b.count - 3, by: 4) where wanted.contains(u32(b, off)) {
-                    counts[off - sub, default: 0] += 1
+                for off in stride(from: 0, to: b.count - 3, by: 2) {
+                    let v = u32(b, off)
+                    if v >= lo, v <= hi, wanted.contains(v) { counts[off - sub, default: 0] += 1 }
                 }
             }
-            let ranked = counts.sorted { $0.value > $1.value }
-            if let top = ranked.first, top.value >= 50, top.value >= 5 * (ranked.dropFirst().first?.value ?? 0) { return top.key }
         }
         let ranked = counts.sorted { $0.value > $1.value }
+        report += "\n  best person offsets (from the person, hits): " + ranked.prefix(8)
+            .map { "\($0.key >= 0 ? "+" : "-")0x\(String(abs($0.key), radix: 16)):\($0.value)" }.joined(separator: " ")
         guard let top = ranked.first, top.value >= 10, top.value >= 3 * (ranked.dropFirst().first?.value ?? 0) else { return nil }
         return top.key
     }

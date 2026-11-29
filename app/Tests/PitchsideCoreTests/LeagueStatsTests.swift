@@ -31,7 +31,7 @@ final class LeagueStatsTests: XCTestCase {
             line += Array(repeating: 0, count: 30) as [Any]
             career["\(i)"] = [[2028, club, "club"] + line]
         }
-        let json: [String: Any] = ["version": 4, "file": "t.fm", "build": "27", "gameDate": "2029-07-01",
+        let json: [String: Any] = ["version": 5, "file": "t.fm", "build": "27", "gameDate": "2029-07-01",
                                    "career": career, "current": [:], "matches": [:], "fixtures": []]
         let s = try! SaveStats.load(JSONSerialization.data(withJSONObject: json))
         let rows = RowBuilder.players(people, meta: meta(), reference: Ages.date("2029-07-01")!, shortlist: [], growth: [:], previousIds: nil)

@@ -138,7 +138,7 @@ final class NativeScannerTests: XCTestCase {
 
     func testSaveStatsLoad() throws {
         let json = """
-        {"version":4,"file":"Test.fm","build":"27","club":"Horsham",
+        {"version":5,"file":"Test.fm","build":"27","club":"Horsham",
          "fixtures":[["2029-04-23","20:00","H","Buxton","",0,0,true],["2029-04-14","15:00","A","Scunthorpe United","",0,1,true],
                      ["2029-07-14","19:30","A","Poole Town","",null,null,false]],"gameDate":"2029-07-01","exportedAt":"x",
          "career":{"7":[[2027,"Horsham","club",30,4,2800,5,2,3.5,1.2,34,6.9,1,40,15,900,800,30,20,10,300.5,3,0,0],
@@ -161,7 +161,7 @@ final class NativeScannerTests: XCTestCase {
         let p = last.applied(to: Person(id: 7, n: "A", ca: 1, pa: 1))
         XCTAssertEqual(p.apps, 26); XCTAssertEqual(p.gls, 3)
         XCTAssertEqual(Performance.kmPerMatch(p)!, 250.0 / 26, accuracy: 0.01)
-        XCTAssertThrowsError(try SaveStats.load(Data(#"{"version":2,"career":{}}"#.utf8)))
+        XCTAssertThrowsError(try SaveStats.load(Data(#"{"version":4,"career":{}}"#.utf8)))
         // fixtures: next after the game date, results
         XCTAssertEqual(s.nextFixture(after: "2029-07-01")?.opponent, "Poole Town")
         XCTAssertEqual(s.fixtures.first { $0.opponent == "Scunthorpe United" }?.result, "L")

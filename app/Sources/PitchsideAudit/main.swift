@@ -33,6 +33,33 @@ if args.count >= 5, args[1] == "roster" {
     } catch { print("failed: \(error)"); exit(1) }
     exit(0)
 }
+if args.count >= 3, args[1] == "league" {
+    // PitchsideAudit league <save-stats.json>: league analysis for your club's leagues.
+    do {
+        let s = try SaveStats.load(Data(contentsOf: URL(fileURLWithPath: args[2])))
+        let a = LeagueAnalysis(stats: s)
+        print("my leagues:", a.myLeagues().map { "\($0.season):\($0.competition)" })
+        guard let (season, comp) = a.myLeagues().first(where: { $0.season == s.lastSeasonYear }) else { exit(0) }
+        let t = a.table(competition: comp, season: season)
+        print("table \(comp) \(season): \(t.count) clubs")
+        for (i, r) in t.prefix(24).enumerated() {
+            print(String(format: "%2d %-22@ P%2d W%2d D%2d L%2d %3d-%3d %3d pts | stat %2d xG %5.1f-%5.1f xPPG %.2f PPG %.2f luck %+.2f",
+                         i + 1, r.name as NSString, r.all.played, r.all.won, r.all.drawn, r.all.lost, r.all.goalsFor, r.all.goalsAgainst,
+                         r.all.points, r.statMatches, r.xgFor, r.xgAgainst, r.xPPG, r.ppgInStatMatches, r.luck))
+        }
+        let prof = a.profiles(competition: comp, season: season)
+        if let me = s.clubUid {
+            for (m, v, p) in LeagueAnalysis.percentiles(me, in: prof) { print(String(format: "  %-28@ %6.2f  %3.0f", m.title as NSString, v, p)) }
+            print("strength", a.strength(me) as Any)
+            for f in s.fixtures.filter({ !$0.played }).prefix(6) {
+                let o = a.clubId(named: f.opponent)
+                print(" next", f.date, f.opponent, f.home ? "H" : "A", o.flatMap { a.difficulty(opponent: $0, mine: me, home: f.home) } as Any)
+            }
+            print("form", a.form(me, last: 5).map { "\($0.opponent) \($0.goalsFor)-\($0.goalsAgainst) xG \($0.xgFor)-\($0.xgAgainst)" })
+        }
+    } catch { print("failed: \(error)"); exit(1) }
+    exit(0)
+}
 if args.count >= 3, args[1] == "savestats" {
     // PitchsideAudit savestats <save-stats.json> [uid]: load an imported save summary.
     let t = Date()

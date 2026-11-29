@@ -103,7 +103,7 @@ public enum Metrics {
 /// Every player's season stats with his league and position group, for percentiles, team comparisons
 /// and similar-player searches. Leagues are players' current divisions (from the scan).
 public final class LeagueIndex: @unchecked Sendable {
-    public enum Season: String, Sendable { case current = "This season", last = "Last season" }
+    public enum Season: String, Sendable { case current = "This season", last = "Last season", previous = "Season before" }
 
     public struct Entry: Sendable, Identifiable {
         public var id: UInt32 { uid }
@@ -145,6 +145,7 @@ public final class LeagueIndex: @unchecked Sendable {
             switch season {
             case .current: line = stats.current[r.id]?.line
             case .last: line = lastYear.flatMap { stats.season(r.id, year: $0) }
+            case .previous: line = lastYear.flatMap { stats.season(r.id, year: $0 - 1) }
             }
             guard let line, line.minutes > 0, let g = PositionGroup.of(r.person, keys: positionKeys) else { continue }
             list.append(Entry(uid: r.id, name: r.name, club: r.club, division: r.division, group: g, line: line,
@@ -153,7 +154,7 @@ public final class LeagueIndex: @unchecked Sendable {
         entries = list
         byUid = Dictionary(list.map { ($0.uid, $0) }, uniquingKeysWith: { a, _ in a })
         // Early in a season nobody has 900 minutes: use half the median of the regulars instead.
-        let wanted = minMinutes ?? (season == .last ? 900 : Self.earlyThreshold(list))
+        let wanted = minMinutes ?? (season == .current ? Self.earlyThreshold(list) : 900)
         self.minMinutes = wanted
         cohorts = Dictionary(grouping: list.filter { $0.line.minutes >= wanted && !$0.division.isEmpty }) {
             "\($0.division)|\($0.group.rawValue)"
@@ -288,8 +289,9 @@ public final class LeagueIndex: @unchecked Sendable {
         switch season {
         case .current:
             for (_, v) in stats.current where clubs.contains(v.club) { lines[v.club] = (lines[v.club] ?? SaveStats.Line()) + v.line }
-        case .last:
-            guard let y = stats.lastSeasonYear else { return [] }
+        case .last, .previous:
+            guard let last = stats.lastSeasonYear else { return [] }
+            let y = season == .last ? last : last - 1
             for (_, seasons) in stats.career {
                 for s in seasons where s.year == y && s.group == "club" && clubs.contains(s.club) {
                     lines[s.club] = (lines[s.club] ?? SaveStats.Line()) + s.line

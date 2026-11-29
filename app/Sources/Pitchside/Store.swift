@@ -90,6 +90,7 @@ final class Store {
     /// League percentiles, team tables and similar players for last season and this season.
     var leagueLast: LeagueIndex?
     var leagueCurrent: LeagueIndex?
+    var leaguePrevious: LeagueIndex?
     private var leagueKey = ""
 
     /// Builds the league indexes when the scan or the imported save changes (players are grouped by
@@ -103,10 +104,12 @@ final class Store {
         Task.detached(priority: .utility) {
             let last = LeagueIndex(rows: rows, stats: s, season: .last, positionKeys: keys)
             let current = LeagueIndex(rows: rows, stats: s, season: .current, positionKeys: keys)
+            let previous = LeagueIndex(rows: rows, stats: s, season: .previous, positionKeys: keys)
             _ = last.output(0)            // warm the output scores off the main thread
             await MainActor.run {
                 self.leagueLast = last
                 self.leagueCurrent = current
+                self.leaguePrevious = previous
                 ScoutContext.lastSeason = last
                 self.refreshBidContext()
                 self.refilter()

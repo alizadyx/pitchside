@@ -61,3 +61,15 @@ final class ScoutingTests: XCTestCase {
         XCTAssertEqual(hot.form, 1.048, accuracy: 0.001)
     }
 }
+
+final class LeagueAnalysisTests: XCTestCase {
+    func testExpectedPoints() {
+        XCTAssertEqual(LeagueAnalysis.expectedPoints(1.2, 1.2), LeagueAnalysis.expectedPoints(1.2, 1.2))
+        let even = LeagueAnalysis.expectedPoints(1.3, 1.3)
+        XCTAssertEqual(even, 1.3, accuracy: 0.15)                     // about a third win, a quarter draw
+        XCTAssertGreaterThan(LeagueAnalysis.expectedPoints(2.5, 0.5), 2.3)
+        XCTAssertLessThan(LeagueAnalysis.expectedPoints(0.4, 2.0), 0.4)
+        XCTAssertEqual(SaveStats.season(of: "2029-03-01"), 2028)
+        XCTAssertEqual(SaveStats.season(of: "2029-07-01"), 2029)
+    }
+}

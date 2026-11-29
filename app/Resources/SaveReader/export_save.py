@@ -58,7 +58,8 @@ def team_line(t):
     return [t.shots or 0, t.shots_on_target or 0, r2(t.expected_goals) or 0, t.possession_percent or 0,
             t.passes_attempted or 0, t.passes_completed or 0, t.clear_cut_chances or 0, t.corners or 0,
             t.fouls_made or 0, t.yellow_cards or 0, t.red_cards or 0, t.tackles_attempted or 0,
-            t.tackles_completed or 0, t.crosses_attempted or 0, t.crosses_completed or 0, r2(t.distance_km) or 0]
+            t.tackles_completed or 0, t.crosses_attempted or 0, t.crosses_completed or 0, r2(t.distance_km) or 0,
+            t.shots_outside_box or 0]
 
 
 PLAYER_ATTRS = ["crossing", "dribbling", "finishing", "heading", "long_shots", "marking", "off_the_ball", "passing",
@@ -254,11 +255,15 @@ def main():
             clauses[str(p.unique_id)] = rel
 
     # Match reports: both teams' numbers for your first team's matches.
+    by_match_all = {}
+    for t in s.team_match_stats():
+        if t.date is not None:
+            by_match_all.setdefault((t.date, t.home_team_id, t.away_team_id), []).append(t)
     reports = []
     my_team = club_first_team.get(club_uid)
     if my_team is not None:
-        by_match = {}
-        for t in s.team_match_stats():
+        by_match = by_match_all
+        for t in []:
             if t.date is None:
                 continue
             by_match.setdefault((t.date, t.home_team_id, t.away_team_id), []).append(t)
@@ -274,13 +279,53 @@ def main():
             reports.append([date.isoformat(), home == my_team, opp, team_line(us), team_line(them) if them else None])
         reports.sort(key=lambda r: r[0])
 
+    # Every club's matches with both teams' numbers and the score, for league tables on expected goals,
+    # team profiles and style. Goals come from the fixtures (team stats don't carry them).
+    progress(0.93, "Reading every club's matches…")
+    score = {}
+    for f in all_fixtures:
+        if f.played and f.home_goals is not None and f.date is not None:
+            score[(f.date, f.home_team_id, f.away_team_id)] = (f.home_goals, f.away_goals, f.competition_id)
+    league_matches = []
+    for (date, home, away), rows in by_match_all.items():
+        sc = score.get((date, home, away))
+        if sc is None:
+            continue
+        hg, ag, comp = sc
+        for t in rows:
+            is_home = t.team_id == home
+            cu = team_club.get(t.team_id)
+            ou = team_club.get(away if is_home else home)
+            # first teams only: a club's reserve and youth teams share its uid
+            if cu is None or ou is None or club_first_team.get(cu) != t.team_id:
+                continue
+            league_matches.append([date.isoformat(), comp, cu, ou, is_home, hg if is_home else ag, ag if is_home else hg,
+                                   team_line(t)])
+    league_matches.sort(key=lambda r: r[0])
+
+    # Every first-team result (complete, unlike the team stats, which the save keeps for most matches only).
+    first_teams = set(club_first_team.values())
+    results = []
+    for f in all_fixtures:
+        if not (f.played and f.home_goals is not None and f.date is not None):
+            continue
+        if f.home_team_id not in first_teams or f.away_team_id not in first_teams:
+            continue
+        hc, ac = team_club.get(f.home_team_id), team_club.get(f.away_team_id)
+        if hc is None or ac is None:
+            continue
+        results.append([f.date.isoformat(), f.competition_id, hc, ac, f.home_goals, f.away_goals])
+    results.sort(key=lambda r: r[0])
+
     roster = None
     if roster_path:
         progress(0.94, "Reading every player and staff member…")
         roster = write_roster(s, players, roster_path)
 
     out = {
-        "version": 4,
+        "version": 5,
+        "leagueMatches": league_matches,
+        "results": results,
         "people": people,
         "clubs": {str(k): v for k, v in club_rows.items()},
         "form": form,

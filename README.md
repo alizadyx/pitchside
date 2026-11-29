@@ -182,6 +182,11 @@ Patches can move data around in memory. If a scan finds very few players, or val
   Irish second nationality (from the save) counts as no work permit needed.
 - **Load everything from a save** (Import save menu) replaces the scan with the save's players and staff when the
   game isn't running. Nationality and league names are learned from a normal scan, so scan once first.
+- **League analysis** (from the save): the league table on expected points (who's lucky), your team's per-match
+  numbers against the league, rolling xG form, home/away, a style map, how your chances come, position-by-position
+  gaps, reliance on one player, age and ability of each club's regulars, fixture difficulty with a rotation tip,
+  an upgrade finder for your weakest position and a breakout watch. Results are complete; xG uses the matches
+  the save kept team stats for.
 - **Home** shows your next match and recent results (from the imported save), squad fitness (from the last scan),
   standouts and shortlist alerts. Fixtures are as fresh as your last import.
 - **Tactics advice comes from attributes only.** It doesn't know your opponents, your players' morale or

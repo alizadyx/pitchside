@@ -15,6 +15,7 @@ public struct ExportMeta: Codable, Sendable {
     public var positionKeys: [String]
     public var staffAttrKeys: [String]
     public var warnings: [String]?
+    public var nextMatch: String? = nil     // your club's next fixture (native reader only)
 }
 
 /// One person as exported. Short JSON keys keep a 500k-player file manageable.

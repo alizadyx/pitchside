@@ -323,7 +323,10 @@ echo "[arm64-launcher] launching under arch -arm64; game output -> $DIAG_LOG"
 # All DYLD_* vars go through `arch -e` (see note above): they must reach the game
 # process without being applied to /usr/bin/arch itself (an arm64e binary that
 # our x86_64/arm64 dylibs cannot inject into).
+# Pitchside's native reader rides along when install.sh has built it (read-only, no hooks).
+inserts="${doorstop_lib}"
+[ -f "$BASEDIR/pitchside_agent.dylib" ] && inserts="${inserts}:$BASEDIR/pitchside_agent.dylib"
 exec arch -arm64 \
-     -e DYLD_INSERT_LIBRARIES="${doorstop_lib}" \
+     -e DYLD_INSERT_LIBRARIES="${inserts}" \
      -e DYLD_LIBRARY_PATH="${game_dyld_library_path}:${DYLD_LIBRARY_PATH}" \
      "$executable_path" "$@" >> "$DIAG_LOG" 2>&1

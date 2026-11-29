@@ -276,6 +276,28 @@ struct SavedSearchesSection: View {
 }
 
 /// Bottom bar: scan status, what's loaded, how fresh it is. Keeps the toolbar uncluttered at any width.
+/// Small connection dot: green when the native reader is live inside FM.
+struct AgentLinkBadge: View {
+    let link: AgentLink
+    var body: some View {
+        if link != .unknown {
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(link.label).lineLimit(1)
+            }
+            .help(link.help)
+            Text("·").foregroundStyle(.tertiary)
+        }
+    }
+    private var color: Color {
+        switch link {
+        case .connected: Theme.good
+        case .fmWithoutAgent: Theme.warn
+        default: Color.secondary.opacity(0.5)
+        }
+    }
+}
+
 struct StatusBar: View {
     @Environment(Store.self) private var store
     @State private var showWarnings = false
@@ -293,7 +315,14 @@ struct StatusBar: View {
                     .help("Right-click for actions on all of them; Delete removes them from the shortlist on the Shortlist screen")
             }
             Spacer(minLength: 8)
+            AgentLinkBadge(link: store.agentLink)
             if let m = store.meta {
+                if let n = m.nextMatch, let d = Ages.date(n) {
+                    Label("Next match \(d.formatted(.dateTime.day().month(.abbreviated)))", systemImage: "sportscourt")
+                        .lineLimit(1)
+                        .help("Your first team's next fixture, as of the last scan")
+                    dot
+                }
                 Text("\(store.allPlayers.count.formatted()) players · \(store.allStaff.count.formatted()) staff")
                     .lineLimit(1)
                 if let g = m.gameDate, let d = Ages.date(g) {

@@ -1,0 +1,116 @@
+import XCTest
+@testable import PitchsideCore
+
+/// A tiny fake FM heap: byte regions plus a fixed class census.
+final class FakeMemory: MemorySource {
+    var regions: [(UInt64, [UInt8])] = []
+    var classes: [VTableInfo] = []
+    var objects: [UInt64: [UInt64]] = [:]          // vtable -> addresses (of the sub-object)
+
+    func census(engineFilter: String) throws -> Census {
+        Census(classes: classes, heapBytes: 1 << 20, unreadBytes: 0, regions: regions.count, ms: 1)
+    }
+    func find(_ vtables: [UInt64]) throws -> [(address: UInt64, index: Int)] {
+        vtables.enumerated().flatMap { i, v in (objects[v] ?? []).map { (address: $0, index: i) } }
+    }
+    func gather(_ requests: [(address: UInt64, length: Int)]) throws -> [[UInt8]?] {
+        requests.map { r in
+            for (base, bytes) in regions where r.address >= base && r.address < base + UInt64(bytes.count) {
+                let o = Int(r.address - base)
+                let n = min(r.length, bytes.count - o)
+                return Array(bytes[o..<o + n]) + [UInt8](repeating: 0, count: r.length - n)
+            }
+            return nil
+        }
+    }
+
+    // writing helpers
+    func put(_ addr: UInt64, _ v: [UInt8]) {
+        let i = regions.firstIndex { addr >= $0.0 && addr + UInt64(v.count) <= $0.0 + UInt64($0.1.count) }!
+        let o = Int(addr - regions[i].0)
+        regions[i].1.replaceSubrange(o..<o + v.count, with: v)
+    }
+    func u16(_ a: UInt64, _ v: Int) { put(a, [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF)]) }
+    func u32(_ a: UInt64, _ v: UInt32) { put(a, (0..<4).map { UInt8(v >> (8 * $0) & 0xFF) }) }
+    func u64(_ a: UInt64, _ v: UInt64) { put(a, (0..<8).map { UInt8(v >> (8 * $0) & 0xFF) }) }
+    func str(_ a: UInt64, _ s: String) { put(a, Array(s.utf8) + [0]) }
+}
+
+final class NativeScannerTests: XCTestCase {
+    func testFMDates() {
+        XCTAssertEqual(FMDate.iso(2028 << 16 | 61), "2028-03-01")
+        XCTAssertEqual(FMDate.iso(2027 << 16 | 1), "2027-01-01")
+        XCTAssertNil(FMDate.iso(2027 << 16 | 366))
+        XCTAssertEqual(FMDate.year(0), 0)
+    }
+
+    func testReadsOnePlayerWithNameNationContractAndClub() throws {
+        let m = FakeMemory()
+        m.regions = [(0x10000, [UInt8](repeating: 0, count: 0x4000))]
+        var o = ScanOffsets()
+        o.playerTypes = ["P"]; o.playerOffsets = [0x40]; o.staffOffsets = []
+        o.objUid = 0x8
+        o.player.attributeMap = [("Finishing", 0), ("LeftFoot", 1), ("RightFoot", 2)]
+        o.club.teamSquad = 0                                   // no squad lists in this test
+        let obj: UInt64 = 0x10000, person = obj + 0x40
+        m.classes = [VTableInfo(vtable: 0xAAA0, count: 1, subObject: 0x40, name: "P"),
+                     VTableInfo(vtable: 0xBBB0, count: 1, subObject: 0, name: "N2db4TEAME")]
+        m.objects = [0xAAA0: [person]]
+        // person block
+        m.u32(person + 0x8, 4242)
+        m.u16(obj + UInt64(o.player.ca), 95); m.u16(obj + UInt64(o.player.pa), 150)
+        m.put(obj + UInt64(o.player.attributes), [75, 80, 30])  // ×5 scale: 15, 16, 6
+        m.u16(obj + UInt64(o.player.height), 181)
+        m.u32(obj + UInt64(o.player.value), 125_000)
+        m.u32(obj + UInt64(o.player.askingPrice), .max)
+        m.u32(person + UInt64(o.person.dob), 2004 << 16 | 32)
+        // nested names: field -> outer -> inner, text at +4
+        let outer: UInt64 = 0x11000, inner: UInt64 = 0x11100
+        m.u64(person + UInt64(o.person.firstName), outer); m.u64(outer, inner); m.str(inner + 4, "Jamie")
+        m.u64(person + UInt64(o.person.secondName), outer + 8); m.u64(outer + 8, inner + 0x40); m.str(inner + 0x44, "Vardy")
+        // nation: short name indirect at +0x20
+        let nation: UInt64 = 0x12000
+        m.u64(person + UInt64(o.person.nation), nation); m.u64(nation + 0x20, 0x12100); m.str(0x12104, "England")
+        // contract -> team -> club name, competition name
+        let con: UInt64 = 0x13000, team: UInt64 = 0x13400, club: UInt64 = 0x13800, comp: UInt64 = 0x13C00
+        m.u64(person + UInt64(o.person.contract), con)
+        m.u32(con + UInt64(o.contract.weeklyWage), 2_500)
+        m.u32(con + UInt64(o.contract.expiry), 2029 << 16 | 181)
+        m.u32(con + UInt64(o.contract.signed), 2027 << 16 | 200)
+        m.put(con + UInt64(o.contract.statusFlags), [0b1])
+        m.u64(con + UInt64(o.contract.team), team)
+        m.u64(team + UInt64(o.club.teamClub), club); m.u64(team + UInt64(o.club.teamCompetition), comp)
+        m.u16(team + UInt64(o.club.teamReputation), 3100); m.put(team + UInt64(o.club.teamAgeLimit), [100])
+        m.u64(club + UInt64(o.club.clubName), 0x13900); m.str(0x13904, "Horsham")
+        m.u64(comp + UInt64(o.club.compName), 0x13D00); m.str(0x13D04, "National League")
+
+        let r = try NativeScanner(memory: m, offsets: o, readerVersion: "test").scan()
+        XCTAssertEqual(r.players, 1)
+        let p = try XCTUnwrap(r.export.players.first)
+        XCTAssertEqual(p.id, 4242)
+        XCTAssertEqual(p.n, "Jamie Vardy"); XCTAssertEqual(p.sn, "Vardy")
+        XCTAssertEqual(p.ca, 95); XCTAssertEqual(p.pa, 150)
+        XCTAssertEqual(p.a, [15, 16, 6]); XCTAssertEqual(p.ft, "L")
+        XCTAssertEqual(p.ht, 181); XCTAssertEqual(p.val, 125_000); XCTAssertNil(p.ask)
+        XCTAssertEqual(p.dob, "2004-02-01"); XCTAssertEqual(p.nat, "England")
+        XCTAssertEqual(p.wage, 2_500); XCTAssertEqual(p.exp, "2029-06-30"); XCTAssertEqual(p.lst, true)
+        XCTAssertEqual(p.club, "Horsham"); XCTAssertEqual(p.div, "National League"); XCTAssertEqual(p.trep, 3100)
+        XCTAssertEqual(p.tage, 100)
+        XCTAssertNil(r.export.meta.gameDate)                   // one signing is not enough to trust
+        XCTAssertTrue(r.export.meta.warnings?.contains { $0.contains("Very few players") } ?? false)
+    }
+
+    func testRejectsImplausibleAbility() throws {
+        let m = FakeMemory()
+        m.regions = [(0x10000, [UInt8](repeating: 0, count: 0x1000))]
+        var o = ScanOffsets()
+        o.playerTypes = ["P"]; o.playerOffsets = [0x40]; o.staffOffsets = []; o.objUid = 0x11C
+        m.classes = [VTableInfo(vtable: 0xAAA0, count: 1, subObject: 0x40, name: "P")]
+        m.objects = [0xAAA0: [0x10040]]
+        m.u32(0x10040 + 0x11C, 7)
+        m.u16(0x10000 + UInt64(o.player.ca), 900)
+        let r = try NativeScanner(memory: m, offsets: o, readerVersion: "test").scan()
+        XCTAssertEqual(r.players, 0)
+        XCTAssertTrue(r.diagnostics.contains("ability out of range"))
+    }
+}

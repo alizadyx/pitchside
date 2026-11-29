@@ -41,6 +41,11 @@ final class Store {
     var hint: String?
     private var pendingRequestAt: Date?
     private var timer: Timer?
+    // Native reader (agent inside FM)
+    var agentLink: AgentLink = .unknown
+    var nativeScanning = false
+    var pingInFlight = false
+    var ticks = 0
 
     // Calibration
     var targets: [CalibrationTarget] = [] { didSet { saveTargets() } }
@@ -575,10 +580,11 @@ final class Store {
 
     // MARK: - Plugin requests
 
-    var isBusy: Bool { status?.state == "scanning" }
+    var isBusy: Bool { status?.state == "scanning" || nativeScanning }
 
     // Always scan both databases; the Men/Women switch filters instantly.
     func scan() {
+        if agentLink == .connected { scanNative(); return }
         var r = PluginRequest(mode: "dump", database: "both")
         if !myClub.isEmpty { r.club = myClub }
         send(r)
@@ -610,6 +616,9 @@ final class Store {
 
     private func tick() {
         let fm = FileManager.default
+        ticks += 1
+        if ticks % 3 == 1 { checkAgent() }
+        if nativeScanning { return }
         if let s = ScoutFiles.readStatus(), s != status {
             let finishedDiscovery = s.state == "done" && s.mode == "discover" && status?.state == "scanning"
             status = s

@@ -65,19 +65,18 @@ hidden attributes and potential, and plan your squad.
 
 - A Mac with **Apple Silicon** (M1 or newer), **macOS 14.4 Sonoma** or later
 - **Football Manager 27** on **Steam**. FM26 works too, but FM27 is what's tested.
-- Apple's free **Command Line Tools**, to build the app. If you don't have them, run `xcode-select --install` once.
+- Apple's free **Command Line Tools**, to build the reader and the app. If you don't have them, run `xcode-select --install` once.
 
 ## Is it safe? What does it change?
 
-- **The game's own files are never changed.** Pitchside adds a mod loader ([BepInEx](https://github.com/BepInEx/BepInEx))
-  next to the game and starts FM through a small launcher script. Clearing one Steam setting turns it all off.
-- **It only reads.** The plugin reads FM's database from memory and saves it to a file the app opens.
-  It never writes anything to the game or your save.
-- **It runs a modified copy of the game's launcher binary.** Apple Silicon needs extra permissions
-  (JIT) for the mod loader. Pitchside makes a re-signed copy in `~/pitchside_bep/` rather than touching
-  the Steam files.
-- **Downloads:** the installer fetches Microsoft's official .NET 6 runtime for arm64. Nothing else is
-  downloaded, and nothing is sent anywhere.
+- **The game's own files are never changed.** Pitchside builds a small reader library on your Mac, puts it
+  next to the game, and Steam starts FM through a short launcher script that loads it. Clearing one Steam
+  setting turns it all off.
+- **It only reads.** The reader answers the Pitchside app over a private socket that only your user can
+  open. It never writes anything to the game or your save, and all the logic lives in the app.
+- **The older BepInEx route is still installed as a fallback** (skip it with `bash install.sh --no-bepinex`).
+  That route runs a re-signed copy of the game binary in `~/pitchside_bep/` and downloads Microsoft's
+  official .NET 6 runtime for arm64. The native reader needs neither. Nothing is sent anywhere.
 - **Everything is open source.** The scripts are plain shell, so please read them before you run them.
 
 ## Install
@@ -95,7 +94,7 @@ hidden attributes and potential, and plan your squad.
    it to your clipboard. In Steam, right-click the game → **Properties → General → Launch Options** and
    paste it:
    ```
-   "/Users/YOUR-NAME/Library/Application Support/Steam/steamapps/common/Football Manager 27/run_bepinex_arm64.sh" %command%
+   "/Users/YOUR-NAME/Library/Application Support/Steam/steamapps/common/Football Manager 27/pitchside_launch.sh" %command%
    ```
    Use the line the installer printed. It already has your real username in it. Typing `/Users/you/…`
    by hand gives Steam's *OS Error 260*.
@@ -105,9 +104,10 @@ hidden attributes and potential, and plan your squad.
    ```
    Drag `Pitchside.app` into Applications if you like.
 
-**First start:** launch FM from Steam as usual. The first start takes a few minutes, and the game may
-close once on its own while BepInEx prepares itself. Just start it again. To check it worked, open
-`BepInEx/LogOutput.log` in the game folder. It should contain `Pitchside 0.4.1 loaded`.
+**Check it worked:** start FM from Steam as usual and open Pitchside. The status bar shows a green
+**FM connected** dot once the game is running with the reader. An amber *FM running (plugin mode)* means
+the game was started without the new launch option; scans then go through the BepInEx plugin if you use
+its launch option (`run_bepinex_arm64.sh`, which loads the native reader too).
 
 ## Use
 
@@ -137,8 +137,8 @@ Patches can move data around in memory. If a scan finds very few players, or val
 ## Uninstall
 
 1. In Steam, clear the game's **Launch Options**. FM is back to normal from this point on.
-2. To remove everything, delete these from the game folder: `BepInEx/`, `dotnet_arm64`,
-   `libdoorstop.dylib`, `run_bepinex_arm64.sh`. Then delete `~/pitchside_bep/`,
+2. To remove everything, delete these from the game folder: `pitchside_launch.sh`, `pitchside_agent.dylib`,
+   `BepInEx/`, `dotnet_arm64`, `libdoorstop.dylib`, `run_bepinex_arm64.sh`. Then delete `~/pitchside_bep/`,
    `~/Library/Application Support/Pitchside/` and `Pitchside.app`.
 
 ## Troubleshooting
@@ -146,7 +146,8 @@ Patches can move data around in memory. If a scan finds very few players, or val
 | Problem | What to do |
 |---|---|
 | Steam says *OS Error 260* | The launch option path is wrong. Re-run `install.sh` and paste the exact line it prints. |
-| App says the plugin hasn't picked up the request | FM wasn't started through the launch option, or BepInEx didn't load. Check `BepInEx/LogOutput.log` in the game folder and `/tmp/pitchside_launch.log`. |
+| Status bar never shows *FM connected* | FM wasn't started through `pitchside_launch.sh`. Check the launch option, then `~/Library/Application Support/Pitchside/launch.log`. |
+| App says the plugin hasn't picked up the request | You're on the BepInEx fallback and it didn't load. Check `BepInEx/LogOutput.log` in the game folder and `/tmp/pitchside_launch.log`. |
 | Game quits before the main menu | Normal once on the very first start. If it keeps happening, clear the launch option to play normally and open an issue with the two logs above. |
 | Scan finds very few players, or values are wrong | See *After a Football Manager patch*. |
 | Ages are a year off | Check the in-game date in the status bar; if it's wrong, set the season in Settings (⌘,). |
@@ -173,15 +174,18 @@ Patches can move data around in memory. If a scan finds very few players, or val
 ## How it works
 
 FM's database lives in its native C++ engine. Each player and staff member is a C++ object whose class
-can be recognised from its run-time type information. A small BepInEx plugin walks the game's memory
-from inside the process using `mach_vm_read_overwrite`, which can't crash the game on freed memory. It
-finds those objects and reads each field at the positions listed in `offsets.json`, then writes
-`export.json`. The SwiftUI app reads that file. Calibration finds the field positions again after a
+can be recognised from its run-time type information. A tiny C library loaded into the game
+(`agent/pitchside_agent.c`, a few hundred lines) offers four primitives over a Unix socket: list the loaded
+images, count C++ classes on the heap, find objects of given classes, and read batches of bytes. Every read
+uses `mach_vm_read_overwrite`, which can't crash the game on freed memory. The app does the rest: it picks out
+players, staff and teams, reads each field at the positions listed in `offsets.json`, and writes
+`export.json`. The older BepInEx plugin does the same from C# and is kept as a fallback. Calibration finds the field positions again after a
 patch, using values you can see in the game.
 
 | Folder | What's in it |
 |---|---|
-| `app/` | The Mac app (SwiftUI). `PitchsideCore` holds the logic and its tests. |
+| `app/` | The Mac app (SwiftUI). `PitchsideCore` holds the logic, the native scanner and their tests. |
+| `agent/` | The native reader (C) and a fake FM heap used to test it on Linux. |
 | `plugin/` | The BepInEx plugin (C#) and the FM27 memory map. `dist/Pitchside.dll` is prebuilt. |
 | `macos-compat/` | The Apple Silicon BepInEx setup: launcher, injector and core files. |
 | `licenses/` | Licence texts for the third-party parts. |
@@ -196,6 +200,9 @@ To build the plugin yourself: `dotnet build plugin/Pitchside.csproj -c Release` 
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - The FM26 Windows field map published by [FMSuperScout](https://github.com/mavarobli/FMSuperScout)
   (and the Cheat Engine tables it credits) was the starting point for the memory layout. No code was copied.
+- The design of the native reader (a small library loaded with `DYLD_INSERT_LIBRARIES`, logic in the app)
+  follows the FM27 Editor for macOS. FM27 Analyst's published field map (GPL-3.0) was used as a reference
+  for upcoming fields; no code was copied from either.
 - Built with a lot of help from Claude (Anthropic's AI assistant).
 
 ## Licence

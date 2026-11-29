@@ -5,14 +5,17 @@
 #   bash install.sh "/path/to/Football Manager 27"    # if your game is somewhere else
 #
 # What it does. None of the game's own files are changed or replaced:
-#   1. Adds the BepInEx mod loader and an Apple Silicon launcher next to the game.
-#      Downloads Microsoft's official .NET 6 runtime for arm64 (about 30 MB) the first time.
-#   2. Adds the Pitchside plugin, which reads the game's database (read-only).
+#   1. Builds Pitchside's native reader (a small read-only library) on your Mac and adds
+#      pitchside_launch.sh next to the game. This is the recommended way to scan.
+#   2. Also adds the older BepInEx route as a fallback (mod loader, .NET 6 runtime for arm64,
+#      about 30 MB the first time, and the Pitchside plugin). Skip it with --no-bepinex.
 #   3. Prints the exact Steam launch option to paste.
 # Safe to run again to update. To uninstall, see README.md.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+BEPINEX=1
+if [ "${1:-}" = "--no-bepinex" ]; then BEPINEX=0; shift; fi
 GAME="${1:-$HOME/Library/Application Support/Steam/steamapps/common/Football Manager 27}"
 GAME="${GAME%/}"
 SUPPORT="$HOME/Library/Application Support"
@@ -20,6 +23,11 @@ DATA="$SUPPORT/Pitchside"
 
 if [ "$(uname -m)" != "arm64" ]; then
   echo "Pitchside needs an Apple Silicon Mac (M1 or newer). This Mac reports: $(uname -m)" >&2
+  exit 1
+fi
+if ! command -v clang >/dev/null 2>&1; then
+  echo "Apple's Command Line Tools are needed to build the reader. Run this once, then try again:" >&2
+  echo "  xcode-select --install" >&2
   exit 1
 fi
 if [ ! -d "$GAME/fm.app" ]; then
@@ -50,11 +58,20 @@ echo "Game:          $GAME"
 echo "Launcher copy: $FM26_BEP"
 echo ""
 
-echo "== 1/5 .NET runtime, injector and launcher =="
+echo "== 1/6 Native reader =="
+clang -dynamiclib -O2 -arch arm64 -Wall -o "$GAME/pitchside_agent.dylib" "$HERE/agent/pitchside_agent.c"
+codesign --force -s - "$GAME/pitchside_agent.dylib" >/dev/null 2>&1 || true
+cp "$COMPAT/pitchside_launch.sh" "$GAME/pitchside_launch.sh"
+chmod +x "$GAME/pitchside_launch.sh"
+echo "   built pitchside_agent.dylib and added pitchside_launch.sh"
+
+echo ""
+if [ "$BEPINEX" = "1" ]; then
+echo "== 2/6 BepInEx fallback: .NET runtime, injector and launcher =="
 bash "$COMPAT/setup_arm64.sh"
 
 echo ""
-echo "== 2/5 BepInEx core =="
+echo "== 3/6 BepInEx core =="
 CORE="$GAME/BepInEx/core"
 mkdir -p "$CORE" "$GAME/BepInEx/plugins" "$GAME/BepInEx/config"
 if [ ! -d "$CORE/backup-stock" ] && ls "$CORE"/*.dll >/dev/null 2>&1; then
@@ -67,14 +84,19 @@ find "$GAME/BepInEx" -name "._*" -delete 2>/dev/null || true
 echo "   installed $(ls "$COMPAT/dist/bepinex-core" | wc -l | tr -d ' ') core files"
 
 echo ""
-echo "== 3/5 Pitchside plugin =="
+echo "== 4/6 Pitchside plugin (fallback) =="
 rm -rf "$GAME/BepInEx/plugins/FMScoutMac"          # the plugin's earlier name
 mkdir -p "$GAME/BepInEx/plugins/Pitchside"
 cp "$HERE/plugin/dist/Pitchside.dll" "$GAME/BepInEx/plugins/Pitchside/"
 echo "   installed BepInEx/plugins/Pitchside/Pitchside.dll"
 
 echo ""
-echo "== 4/5 Memory map for this game version =="
+else
+  echo "== 2-4/6 BepInEx fallback skipped (--no-bepinex) =="
+fi
+
+echo ""
+echo "== 5/6 Memory map for this game version =="
 mkdir -p "$DATA"
 case "$GAME_NAME" in
   *27*)
@@ -97,27 +119,33 @@ case "$GAME_NAME" in
 esac
 
 echo ""
-echo "== 5/5 Clear the download quarantine on the added files =="
-for p in "$GAME/BepInEx" "$GAME/libdoorstop.dylib" "$GAME/run_bepinex_arm64.sh" "$GAME/dotnet_arm64" "$FM26_BEP"; do
+echo "== 6/6 Clear the download quarantine on the added files =="
+for p in "$GAME/pitchside_launch.sh" "$GAME/pitchside_agent.dylib" "$GAME/BepInEx" "$GAME/libdoorstop.dylib" "$GAME/run_bepinex_arm64.sh" "$GAME/dotnet_arm64" "$FM26_BEP"; do
   [ -e "$p" ] && xattr -dr com.apple.quarantine "$p" 2>/dev/null || true
 done
 echo "   done"
 
-LINE="\"$GAME/run_bepinex_arm64.sh\" %command%"
+LINE="\"$GAME/pitchside_launch.sh\" %command%"
+OLD="\"$GAME/run_bepinex_arm64.sh\" %command%"
 printf '%s' "$LINE" | pbcopy 2>/dev/null && COPIED=" (already copied to your clipboard)" || COPIED=""
 
 echo ""
 echo "================================================================"
 echo " Last step, in Steam:"
 echo "   right-click $GAME_NAME → Properties → General → Launch Options"
-echo "   and paste this whole line$COPIED:"
+echo "   and replace what is there with this whole line$COPIED:"
 echo ""
 echo "   $LINE"
 echo ""
-echo " Then start the game from Steam as usual."
-echo " The first start takes a few minutes and the game may close once on its"
-echo " own while BepInEx prepares itself. Just start it again."
+echo " Then start the game from Steam as usual and load your save."
+echo " Pitchside's status bar shows a green 'FM connected' dot when the"
+echo " reader is running; scans then take a few seconds."
+if [ "$BEPINEX" = "1" ]; then
 echo ""
-echo " Check it worked: $GAME/BepInEx/LogOutput.log"
-echo " should contain 'Pitchside 0.7.10 loaded'."
+echo " Fallback: the old BepInEx launch option still works (and loads the"
+echo " native reader too):"
+echo "   $OLD"
+fi
+echo ""
+echo " Problems? See $DATA/launch.log"
 echo "================================================================"

@@ -65,7 +65,12 @@ public final class NativeScanner {
             if isPlayer || isStaff { wanted.append(c.vtable); kinds.append(isPlayer ? .player : .staff); subs.append(sub) }
         }
         guard !wanted.isEmpty else {
-            throw AgentError.agent("No player classes found in memory. Load a save in FM first, or the game may have changed.")
+            let named = census.classes.filter { $0.name != nil }
+            let db = named.filter { $0.name!.hasPrefix("N2db") }
+            let top = db.sorted { $0.count > $1.count }.prefix(6).map { "\($0.name!) ×\($0.count) @0x\(String($0.subObject, radix: 16))" }
+            throw AgentError.agent("No player classes found in memory (\(census.classes.count) classes in '\(cfg.engineImage)', "
+                + "\(named.count) named, \(db.count) database classes\(top.isEmpty ? "" : ": " + top.joined(separator: ", "))). "
+                + "Load a save in FM first; if one is loaded, send this message.")
         }
         progress?(0.25, "Finding players and staff…")
         let hits = try mem.find(wanted)

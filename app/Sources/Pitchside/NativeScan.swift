@@ -85,6 +85,7 @@ extension Store {
                     self.reload()
                 }
             } catch {
+                try? "Native scan failed \(Date())\n\(error.localizedDescription)\n".write(to: ScoutFiles.diagnostics, atomically: true, encoding: .utf8)
                 await MainActor.run {
                     self.nativeScanning = false
                     self.status = PluginStatus(state: "error", mode: "dump", message: "Scan failed: \(error.localizedDescription)")

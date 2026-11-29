@@ -49,7 +49,7 @@
 #endif
 
 #define AGENT_VERSION 1
-#define MAX_IMAGES 1024
+#define MAX_IMAGES 8192      /* a big Mac game loads close to 1,000 images; the engine comes late */
 #define MAX_SEGS 16
 #define MAX_REGIONS 400000
 #define MAX_OWN 64
@@ -140,7 +140,7 @@ static uint64_t rd64(uintptr_t a) { uint64_t v = 0; return read_mem(a, &v, 8) ? 
 // ------------------------------------------------------------------ images and segments
 
 typedef struct { char name[17]; uintptr_t start, end; } seg_t;
-typedef struct { char path[1024]; int system; uintptr_t lo, hi; int nseg; seg_t seg[MAX_SEGS]; } image_t;
+typedef struct { char path[512]; int system; uintptr_t lo, hi; int nseg; seg_t seg[MAX_SEGS]; } image_t;
 
 static image_t *images;
 static int nimages;
@@ -376,7 +376,12 @@ static int class_info(uintptr_t v, int64_t *ott, char *name, size_t namecap) {
     uint64_t np = rd64(ti + 8);
     if (np && in_any_image(np)) {
         char tmp[128];
-        if (!read_mem(np, tmp, sizeof tmp)) { if (!read_mem(np, tmp, 32)) tmp[0] = 0; else tmp[31] = 0; }
+        if (!read_mem(np, tmp, sizeof tmp)) {
+            /* the name may end near an unmapped page: read only up to the end of its page */
+            size_t room = 0x4000 - (size_t)(np & 0x3FFF);
+            if (room > sizeof tmp) room = sizeof tmp;
+            if (!read_mem(np, tmp, room)) tmp[0] = 0; else tmp[room - 1] = 0;
+        }
         tmp[sizeof tmp - 1] = 0;
         size_t L = strnlen(tmp, sizeof tmp);
         int ok = L > 0;

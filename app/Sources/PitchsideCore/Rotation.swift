@@ -13,6 +13,8 @@ public enum Rotation {
         public var matches = 3
         public var unavailable: Set<UInt32> = []
         public var locked: Set<UInt32> = []
+        /// Multiplier on each player's score (fitness and form for the next match); 1 when missing.
+        public var readiness: [UInt32: Double] = [:]
         public init() {}
         public init(matches: Int, unavailable: Set<UInt32> = [], locked: Set<UInt32> = []) {
             self.matches = matches; self.unavailable = unavailable; self.locked = locked
@@ -78,7 +80,8 @@ public enum Rotation {
             for (pi, r) in squad.enumerated() where !settings.unavailable.contains(r.id) {
                 let f = SquadBuilder.familiarity(r, posIndex[slot.position])
                 guard f >= 12, let pen = TacticsAdvisor.familiarityPenalty(f) else { continue }
-                raw[si][pi] = SquadBuilder.slotScore(r, ip: ri, oop: oi) - pen - SquadBuilder.oopCost(r, slot, posIndex)
+                raw[si][pi] = (SquadBuilder.slotScore(r, ip: ri, oop: oi) - pen - SquadBuilder.oopCost(r, slot, posIndex))
+                    * (settings.readiness[r.id] ?? 1)
                 natural[si][pi] = f >= SquadBuilder.naturalFamiliarity
             }
         }

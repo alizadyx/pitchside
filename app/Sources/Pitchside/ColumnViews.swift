@@ -93,6 +93,8 @@ struct StatCell: View {
             Text(p.ht.map { $0 > 0 ? "\($0) cm" : "—" } ?? "—").monospacedDigit()
         case "nation", "division":
             Text(StatReader.text(column, row).flatMap { $0.isEmpty ? nil : $0 } ?? "—").lineLimit(1)
+        case "bidSignals":
+            BidSignalCell(row: row)
         case "lsMinutes", "lsGoals90", "lsXgi90", "lsTackles90":
             let v = store.statValue(column, row)
             Text(v.map { column.key == "lsMinutes" ? "\(Int($0))" : String(format: column.key == "lsTackles90" ? "%.1f" : "%.2f", $0) } ?? "—")
@@ -281,6 +283,35 @@ enum FitnessColor {
         case .fair: Theme.fair
         case .warn: Theme.warn
         case .bad: Theme.bad
+        }
+    }
+}
+
+/// The timing advice in a few words, coloured; the full list on hover.
+struct BidSignalCell: View {
+    let row: PlayerRow
+
+    var body: some View {
+        if let ctx = ScoutContext.bid {
+            let signals = BidSignals.of(row, ctx)
+            if let a = BidSignals.advice(signals) {
+                Text(a.text).lineLimit(1).foregroundStyle(BidColor.color(a.kind))
+                    .help(signals.map { "• " + $0.text }.joined(separator: "\n"))
+            } else {
+                Text("—").foregroundStyle(.tertiary)
+            }
+        } else {
+            Text("—").foregroundStyle(.tertiary)
+        }
+    }
+}
+
+enum BidColor {
+    static func color(_ k: BidSignal.Kind) -> Color {
+        switch k {
+        case .opportunity: Theme.good
+        case .caution: Theme.warn
+        case .blocked: Theme.bad
         }
     }
 }

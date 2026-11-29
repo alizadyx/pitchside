@@ -52,6 +52,7 @@ public struct Person: Codable, Sendable, Hashable, Identifiable {
     public var lst: Bool?
     public var nfs: Bool?
     public var rel: Bool?
+    public var nat2: [String]?  // second nationalities (from an imported save)
     public var cond: Int?       // condition, % (native reader)
     public var shp: Int?        // match sharpness, %
     public var jad: Int?        // jadedness, FM's raw value

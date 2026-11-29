@@ -189,6 +189,9 @@ public struct PlayerFilter: Codable, Sendable, Equatable {
     public var minLastMinutes = 0
     public var minOutput = 0              // output percentile in his league and position
     public var minLastRating = 0.0
+    /// Only players with a reason to bid now (contract ending, listed, clause…); hide those you can't sign.
+    public var bidOnly = false
+    public var hideBlocked = false
     public init() {}
 
     /// Tolerates searches saved by older versions that lack newer fields.
@@ -210,6 +213,7 @@ public struct PlayerFilter: Codable, Sendable, Equatable {
         roleAnyPosition = v(.roleAnyPosition, base.roleAnyPosition)
         minLastMinutes = v(.minLastMinutes, base.minLastMinutes); minOutput = v(.minOutput, base.minOutput)
         minLastRating = v(.minLastRating, base.minLastRating)
+        bidOnly = v(.bidOnly, base.bidOnly); hideBlocked = v(.hideBlocked, base.hideBlocked)
     }
 }
 
@@ -282,6 +286,7 @@ public enum Filtering {
         let maxWageGbp = f.maxWage > 0 ? Double(f.maxWage) * gbpPerUnit : 0
         let expiry = f.expiringBy > 0 ? "\(f.expiringBy)-12-31" : ""
         let lastSeason = f.minLastMinutes > 0 || f.minOutput > 0 || f.minLastRating > 0 ? ScoutContext.lastSeason : nil
+        let bid = f.bidOnly || f.hideBlocked ? ScoutContext.bid : nil
 
         return rows.filter { r in
             let p = r.person
@@ -294,7 +299,8 @@ public enum Filtering {
                 let hay = (p.n + " " + (p.club ?? "")).lowercased()
                 if !hay.contains(text) { return false }
             }
-            if !nation.isEmpty && !(p.nat ?? "").lowercased().contains(nation) { return false }
+            if !nation.isEmpty && !(p.nat ?? "").lowercased().contains(nation)
+                && !(p.nat2 ?? []).contains(where: { $0.lowercased().contains(nation) }) { return false }
             if !division.isEmpty && !(p.div ?? "").lowercased().contains(division) { return false }
             if !posIdx.isEmpty && r.positionSet.isDisjoint(with: posIdx) { return false }
             if let rp = rolePositions, !rp.isEmpty, r.positionSet.isDisjoint(with: rp) { return false }
@@ -308,6 +314,11 @@ public enum Filtering {
             if f.minGrowth > 0 && (r.growth == PlayerRow.noGrowth || r.growth < f.minGrowth) { return false }
             if f.onlyNew && !r.isNew { return false }
             if f.freeAgentsOnly && !(p.club ?? "").isEmpty { return false }
+            if let ctx = bid {
+                let s = BidSignals.of(r, ctx)
+                if f.hideBlocked && s.contains(where: { $0.kind == .blocked }) { return false }
+                if f.bidOnly && !s.contains(where: { $0.kind == .opportunity }) { return false }
+            }
             if let idx = lastSeason {
                 guard let e = idx.byUid[r.id] else { return false }
                 if e.line.minutes < f.minLastMinutes { return false }

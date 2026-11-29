@@ -32,6 +32,8 @@ extension PlayerFilter {
         if minLastMinutes > 0 { add("lsMin", "Last season ≥ \(minLastMinutes) min", "stats") }
         if minOutput > 0 { add("lsOutput", "Output ≥ \(minOutput)th %ile", "stats") }
         if minLastRating > 0 { add("lsRating", String(format: "Rating ≥ %.2f", minLastRating), "stats") }
+        if bidOnly { add("bidOnly", "Worth a bid now", "money") }
+        if hideBlocked { add("hideBlocked", "Signable only", "money") }
         if !positions.isEmpty { add("positions", "Positions: " + positions.sorted().joined(separator: ", "), "positions") }
         if !roleCode.isEmpty {
             add("role", minRoleScore > 0 ? String(format: "%@ ≥ %.1f", roleName(roleCode), minRoleScore) : "Role: \(roleName(roleCode))", "role")
@@ -62,6 +64,8 @@ extension PlayerFilter {
         case "lsMin": minLastMinutes = 0
         case "lsOutput": minOutput = 0
         case "lsRating": minLastRating = 0
+        case "bidOnly": bidOnly = false
+        case "hideBlocked": hideBlocked = false
         case "positions": positions = []
         case "role": roleCode = ""; minRoleScore = 0; roleAnyPosition = false
         case "maxValue": maxValue = 0

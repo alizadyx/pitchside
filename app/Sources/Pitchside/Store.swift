@@ -56,6 +56,37 @@ final class Store {
     /// Your first team's next fixture, from the imported save.
     var nextFixture: SaveStats.Fixture? { saveStats?.nextFixture(after: currentGameDate) }
 
+    /// Names for the save's nationality and league ids, learned from scans.
+    var saveNames = SaveNames.load()
+
+    /// Learns nationality and league names from the scan whenever a scan and a save are both loaded.
+    func learnSaveNames() {
+        guard let s = saveStats, let file = lastScanFile, file.meta.plugin != "save" else { return }
+        var n = saveNames
+        n.learn(players: file.players, stats: s)
+        if n != saveNames { saveNames = n; n.save() }
+    }
+
+    /// Bid signals and signing rules for every list (needs the save for clauses, nationality and club country).
+    func refreshBidContext() {
+        var c = BidContext()
+        c.gameDate = currentGameDate
+        if let s = saveStats {
+            c.clauses = s.clauses
+            c.clubCountry = saveNames.country(ofClub: s.clubUid, in: s)
+        }
+        if c.clubCountry == nil {
+            // No save: assume the country most of your squad is from is where the club is (good enough for
+            // lower-league British clubs, which is where the rules bite).
+            let nats = squadRows.compactMap(\.person.nat)
+            c.clubCountry = Dictionary(grouping: nats, by: { $0 }).max { $0.value.count < $1.value.count }?.key
+        }
+        c.lastSeason = leagueLast
+        let symbol = currency.symbol, r = rate
+        c.formatMoney = { Money.format($0, symbol: symbol, perGbp: r) }
+        ScoutContext.bid = c
+    }
+
     /// League percentiles, team tables and similar players for last season and this season.
     var leagueLast: LeagueIndex?
     var leagueCurrent: LeagueIndex?
@@ -77,6 +108,7 @@ final class Store {
                 self.leagueLast = last
                 self.leagueCurrent = current
                 ScoutContext.lastSeason = last
+                self.refreshBidContext()
                 self.refilter()
             }
         }
@@ -457,13 +489,30 @@ final class Store {
         rebuildRows()
     }
 
+    /// A new save import: learn names, add second nationalities, rebuild the league tables.
+    func saveStatsChanged() {
+        learnSaveNames()
+        if lastFile != nil { rebuildRows() } else { rebuildLeague() }
+    }
+
+    /// The last export read from a real scan (not built from a save), for learning names.
+    private var lastScanFile: ExportFile? { lastFile }
+
     private func rebuildRows() {
         guard let file = lastFile else { return }
+        learnSaveNames()
         let ref = referenceDate
         let shortlist = self.shortlist
         let growth = growthMap, prev = previousIds
+        let save = saveStats, names = saveNames
         Task.detached(priority: .userInitiated) {
-            let p = RowBuilder.players(file.players, meta: file.meta, reference: ref, shortlist: shortlist,
+            var people = file.players
+            if let save {
+                for i in people.indices where people[i].nat2 == nil {
+                    people[i].nat2 = names.secondNationalities(people[i].id, in: save)
+                }
+            }
+            let p = RowBuilder.players(people, meta: file.meta, reference: ref, shortlist: shortlist,
                                        growth: growth, previousIds: prev)
             let clubs = SquadBuilder.clubs(p)
             let nations = Array(Set(p.compactMap { $0.person.nat }.filter { !$0.isEmpty })).sorted()
@@ -480,6 +529,7 @@ final class Store {
                 self.refilter()
                 self.refilterStaff()
                 self.refreshSquad()
+                self.refreshBidContext()
                 self.rebuildLeague()
             }
         }

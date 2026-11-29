@@ -174,6 +174,14 @@ Patches can move data around in memory. If a scan finds very few players, or val
 - **League comparisons** (player profile, Performance → vs League, Last season stats filters and columns) rank
   players among those now in the same division and position group with 900+ minutes (fewer early in a season).
   Leagues are compared only with themselves; a similar profile in a weaker league is not the same level.
+- **Next match** suggests an XI and bench from ability in your formation × condition × sharpness × recent form,
+  and shows the opponent's last results. **Matches** has a report for each played match (team numbers, xG verdict,
+  your players' ratings); the save keeps each player's last ~20 matches.
+- **Bid signals** (column, filter, profile card) flag free agents, contracts ending, transfer listings, asking prices,
+  release clauses and players who barely played. At a British club, foreign under-18s are blocked and a British or
+  Irish second nationality (from the save) counts as no work permit needed.
+- **Load everything from a save** (Import save menu) replaces the scan with the save's players and staff when the
+  game isn't running. Nationality and league names are learned from a normal scan, so scan once first.
 - **Home** shows your next match and recent results (from the imported save), squad fitness (from the last scan),
   standouts and shortlist alerts. Fixtures are as fresh as your last import.
 - **Tactics advice comes from attributes only.** It doesn't know your opponents, your players' morale or

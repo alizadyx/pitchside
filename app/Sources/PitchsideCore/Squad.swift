@@ -381,7 +381,7 @@ public enum SquadBuilder {
         return (1 - ipShare) * (TacticsAdvisor.familiarityPenalty(familiarity(r, posIndex[op])) ?? 3)
     }
 
-    static func familiarity(_ r: PlayerRow, _ posIdx: Int?) -> UInt8 {
+    public static func familiarity(_ r: PlayerRow, _ posIdx: Int?) -> UInt8 {
         guard let i = posIdx, let f = r.person.pos, i < f.count else { return 0 }
         return f[i]
     }
@@ -507,7 +507,10 @@ public enum SquadBuilder {
                 score = ((score - (TacticsAdvisor.familiarityPenalty(fam) ?? 4)) * 10).rounded() / 10
             } else {
                 guard fam >= minFamiliarity, r.age >= c.minAge, r.age <= c.maxAge,
-                      c.nationalityMatches(r.person.nat) else { continue }
+                      c.nationalityMatches(r.person.nat) || (r.person.nat2 ?? []).contains(where: { c.nationalityMatches($0) })
+                else { continue }
+                // Players your club isn't allowed to sign yet (foreign under-18s at a British club).
+                if let ctx = ScoutContext.bid, ctx.ukRules, BidSignals.of(r, ctx).contains(where: { $0.kind == .blocked }) { continue }
             }
             let gain = score - baseline
             let interest = model?.assess(r, joining: report.club, season: season)

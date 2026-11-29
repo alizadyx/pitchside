@@ -138,7 +138,7 @@ final class NativeScannerTests: XCTestCase {
 
     func testSaveStatsLoad() throws {
         let json = """
-        {"version":3,"file":"Test.fm","build":"27","club":"Horsham",
+        {"version":4,"file":"Test.fm","build":"27","club":"Horsham",
          "fixtures":[["2029-04-23","20:00","H","Buxton","",0,0,true],["2029-04-14","15:00","A","Scunthorpe United","",0,1,true],
                      ["2029-07-14","19:30","A","Poole Town","",null,null,false]],"gameDate":"2029-07-01","exportedAt":"x",
          "career":{"7":[[2027,"Horsham","club",30,4,2800,5,2,3.5,1.2,34,6.9,1,40,15,900,800,30,20,10,300.5,3,0,0],

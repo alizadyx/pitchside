@@ -11,6 +11,28 @@ if args.count == 6, args[1] == "rotation" {
     catch { print("failed: \(error)") }
     exit(0)
 }
+if args.count >= 5, args[1] == "roster" {
+    // PitchsideAudit roster <save-stats.json> <roster.json> <offsets.json> [name]: build an export from a save.
+    do {
+        let stats = try SaveStats.load(Data(contentsOf: URL(fileURLWithPath: args[2])))
+        let offsets = try ScanOffsets.load(Data(contentsOf: URL(fileURLWithPath: args[4])))
+        var names = SaveNames()
+        names.nations = [139: "England"]; names.competitions = [10: "Vanarama National League"]
+        let t = Date()
+        let file = try SaveRoster.export(Data(contentsOf: URL(fileURLWithPath: args[3])), stats: stats, names: names, offsets: offsets)
+        print("players \(file.players.count), staff \(file.staff.count) in \(Int(Date().timeIntervalSince(t) * 1000)) ms")
+        let who = args.count > 5 ? args[5] : "Charlie Cooper"
+        for p in file.players where p.n == who {
+            print(p.n, p.ca, p.pa, p.nat ?? "-", p.nat2 ?? [], p.club ?? "-", p.div ?? "-", p.wage ?? -1, p.exp ?? "-", p.ft ?? "-")
+            print(zip(file.meta.playerAttrKeys, p.a ?? []).map { "\($0)=\($1)" }.joined(separator: " "))
+            print(zip(file.meta.positionKeys, p.pos ?? []).map { "\($0)=\($1)" }.joined(separator: " "))
+        }
+        if let s = file.staff.first(where: { $0.club == "Horsham" }) {
+            print(s.n, s.job ?? "-", s.ca, zip(file.meta.staffAttrKeys, s.s ?? []).map { "\($0)=\($1)" }.joined(separator: " "))
+        }
+    } catch { print("failed: \(error)"); exit(1) }
+    exit(0)
+}
 if args.count >= 3, args[1] == "savestats" {
     // PitchsideAudit savestats <save-stats.json> [uid]: load an imported save summary.
     let t = Date()

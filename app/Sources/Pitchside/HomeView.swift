@@ -13,8 +13,14 @@ struct HomeView: View {
                 header
                 if store.myClub.isEmpty {
                     card("Get started", icon: "flag") {
-                        Text("Scan your game (⌘R), then set your club in Tactics & squad. Import your save for season stats and fixtures.")
-                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Scan your game (⌘R), then set your club in Tactics & squad. Import your save for season stats and fixtures.")
+                                .foregroundStyle(.secondary)
+                            Text("Game not running, or the reader not working after an FM update? Load everything from a save instead.")
+                                .foregroundStyle(.secondary)
+                            Button("Load everything from a save…") { store.importSave(everything: true) }
+                                .disabled(store.saveImport != nil)
+                        }
                     }
                 } else {
                     HStack(alignment: .top, spacing: 14) {

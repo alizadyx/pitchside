@@ -67,6 +67,7 @@ public enum StatColumns {
         General(key: "avgRating", title: "Av rating"),
         General(key: "passPct", title: "Pass %"),
         General(key: "kmPerMatch", title: "Km/match"),
+        General(key: "bidSignals", title: "Bid signals"),
         General(key: "lsMinutes", title: "LS minutes"),
         General(key: "lsGoals90", title: "LS goals/90"),
         General(key: "lsXgi90", title: "LS xG+xA/90"),
@@ -189,6 +190,11 @@ public struct StatReader: Sendable {
             case "avgRating": return p.rat
             case "passPct": return Performance.passPct(p)
             case "kmPerMatch": return Performance.kmPerMatch(p)
+            case "bidSignals":
+                guard let ctx = ScoutContext.bid else { return nil }
+                let s = BidSignals.of(r, ctx)
+                if s.contains(where: { $0.kind == .blocked }) { return -1 }
+                return Double(s.filter { $0.kind == .opportunity }.count)
             case "lsMinutes", "lsGoals90", "lsXgi90", "lsTackles90", "lsRating", "lsOutput":
                 guard let idx = ScoutContext.lastSeason, let e = idx.byUid[r.id] else { return nil }
                 let l = e.line

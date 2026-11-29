@@ -158,6 +158,71 @@ public struct SaveStats: Sendable {
         public let passes: Int, passesCompleted: Int
     }
 
+    /// A team's numbers in one match.
+    public struct TeamMatch: Sendable {
+        public let shots, onTarget: Int
+        public let xg: Double
+        public let possession, passes, passesCompleted, chances, corners, fouls, yellow, red, tackles, tacklesWon,
+                   crosses, crossesCompleted: Int
+        public let km: Double
+
+        init?(_ a: Any?) {
+            guard let v = a as? [Any], v.count >= 16 else { return nil }
+            func i(_ k: Int) -> Int { (v[k] as? NSNumber)?.intValue ?? 0 }
+            func d(_ k: Int) -> Double { (v[k] as? NSNumber)?.doubleValue ?? 0 }
+            shots = i(0); onTarget = i(1); xg = d(2); possession = i(3); passes = i(4); passesCompleted = i(5)
+            chances = i(6); corners = i(7); fouls = i(8); yellow = i(9); red = i(10); tackles = i(11); tacklesWon = i(12)
+            crosses = i(13); crossesCompleted = i(14); km = d(15)
+        }
+    }
+
+    /// Both teams' numbers in one of your first team's matches.
+    public struct Report: Sendable, Identifiable {
+        public var id: String { "\(date)-\(opponent)" }
+        public let date: String
+        public let home: Bool
+        public let opponent: String
+        public let us: TeamMatch
+        public let them: TeamMatch?
+    }
+
+    /// A recent result of some club, for opponents' form.
+    public struct Result: Sendable, Identifiable {
+        public var id: String { "\(date)-\(opponent)" }
+        public let date: String
+        public let home: Bool
+        public let opponent: String
+        public let goalsFor: Int, goalsAgainst: Int
+        public var letter: String { goalsFor > goalsAgainst ? "W" : goalsFor == goalsAgainst ? "D" : "L" }
+    }
+
+    public struct PersonIDs: Sendable {
+        public let nation: Int?
+        public let second: [Int]
+        public let club: Int?
+    }
+
+    public struct ClubInfo: Sendable {
+        public let name: String
+        public let nation: Int?
+        public let competition: Int?
+        public let reputation: Int
+    }
+
+    /// A release clause: the fee that lets a club talk to the player.
+    public struct ReleaseClause: Sendable {
+        public let kind: String
+        public let fee: Int
+        public var label: String {
+            switch kind {
+            case "MINIMUM_FEE_RELEASE_FOREIGN": "Release clause (foreign clubs)"
+            case "MINIMUM_FEE_RELEASE_DOMESTIC": "Release clause (clubs in his country)"
+            case "MINIMUM_FEE_RELEASE_DOMESTIC_HIGHER_DIVISION": "Release clause (higher-division clubs)"
+            default: "Release clause"
+            }
+        }
+    }
+
     public let file: String
     public let build: String
     public let gameDate: String?
@@ -166,6 +231,12 @@ public struct SaveStats: Sendable {
     public let current: [UInt32: (club: String, line: Line)]
     public let matches: [UInt32: [Match]]
     public let club: String?
+    public let clubUid: Int?
+    public let people: [UInt32: PersonIDs]
+    public let clubs: [Int: ClubInfo]
+    public let clauses: [UInt32: [ReleaseClause]]
+    public let reports: [Report]
+    public let form: [String: [Result]]
     public let fixtures: [Fixture]
     /// The latest season in the save's history (the one just finished, early in a new season).
     public let lastSeasonYear: Int?
@@ -178,8 +249,40 @@ public struct SaveStats: Sendable {
             throw CocoaError(.fileReadCorruptFile)
         }
         // Version 1 keyed players by fmsave's own uid, which isn't the id the game uses: import again.
-        // Version 3 adds the extra counters and fixtures: older imports are read again.
-        guard ((j["version"] as? NSNumber)?.intValue ?? 1) >= 3 else { throw CocoaError(.fileReadUnsupportedScheme) }
+        // Version 4 adds nationalities, clubs, release clauses, match reports and form: older imports are read again.
+        guard ((j["version"] as? NSNumber)?.intValue ?? 1) >= 4 else { throw CocoaError(.fileReadUnsupportedScheme) }
+        func num(_ a: Any?) -> Int? { (a as? NSNumber)?.intValue }
+        var people: [UInt32: PersonIDs] = [:]
+        for (k, v) in j["people"] as? [String: [Any]] ?? [:] {
+            guard let uid = UInt32(k), v.count >= 3 else { continue }
+            people[uid] = PersonIDs(nation: num(v[0]), second: (v[1] as? [NSNumber] ?? []).map(\.intValue), club: num(v[2]))
+        }
+        var clubs: [Int: ClubInfo] = [:]
+        for (k, v) in j["clubs"] as? [String: [Any]] ?? [:] {
+            guard let id = Int(k), v.count >= 4 else { continue }
+            clubs[id] = ClubInfo(name: v[0] as? String ?? "", nation: num(v[1]), competition: num(v[2]), reputation: num(v[3]) ?? 0)
+        }
+        var clauses: [UInt32: [ReleaseClause]] = [:]
+        for (k, v) in j["clauses"] as? [String: [[Any]]] ?? [:] {
+            guard let uid = UInt32(k) else { continue }
+            clauses[uid] = v.compactMap { c in
+                guard c.count >= 2, let kind = c[0] as? String, let fee = num(c[1]) else { return nil }
+                return ReleaseClause(kind: kind, fee: fee)
+            }
+        }
+        let reports: [Report] = (j["reports"] as? [[Any]] ?? []).compactMap { r in
+            guard r.count >= 5, let d = r[0] as? String, let us = TeamMatch(r[3]) else { return nil }
+            return Report(date: d, home: (r[1] as? NSNumber)?.boolValue ?? false, opponent: r[2] as? String ?? "",
+                          us: us, them: TeamMatch(r[4]))
+        }
+        var form: [String: [Result]] = [:]
+        for (k, v) in j["form"] as? [String: [[Any]]] ?? [:] {
+            form[k] = v.compactMap { r in
+                guard r.count >= 5, let d = r[0] as? String else { return nil }
+                return Result(date: d, home: (r[1] as? String) == "H", opponent: r[2] as? String ?? "",
+                              goalsFor: num(r[3]) ?? 0, goalsAgainst: num(r[4]) ?? 0)
+            }
+        }
         var career: [UInt32: [Season]] = [:]
         var maxYear: Int?
         for (k, v) in j["career"] as? [String: [[Any]]] ?? [:] {
@@ -211,6 +314,7 @@ public struct SaveStats: Sendable {
                          gameDate: j["gameDate"] as? String, exportedAt: j["exportedAt"] as? String,
                          career: career, current: current, matches: matches,
                          club: j["club"] as? String,
+                         clubUid: num(j["clubUid"]), people: people, clubs: clubs, clauses: clauses, reports: reports, form: form,
                          fixtures: (j["fixtures"] as? [[Any]] ?? []).compactMap { f in
                              guard f.count >= 8, let d = f[0] as? String else { return nil }
                              return Fixture(date: d, time: f[1] as? String, home: (f[2] as? String) == "H",

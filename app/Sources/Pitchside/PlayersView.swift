@@ -350,6 +350,10 @@ struct PlayerFilterPanel: View {
                         }
                         Toggle("Transfer listed only", isOn: $store.filter.listedOnly)
                         Toggle("Hide not for sale", isOn: $store.filter.hideNotForSale)
+                        Toggle("Worth a bid now", isOn: $store.filter.bidOnly)
+                            .help("Free agents, contracts ending within a year, transfer listed, asking below value, release clauses, or barely playing")
+                        Toggle("Hide players I can't sign", isOn: $store.filter.hideBlocked)
+                            .help("At a British club: foreign players under 18 can't be signed until they turn 18")
                     }
                 }
 
@@ -486,6 +490,7 @@ struct PlayerDetail: View {
                     LeagueCard(uid: p.id)
                     CareerCard(uid: p.id, stats: save)
                 }
+                if let ctx = ScoutContext.bid, p.club != store.myClub { BidCard(row: row, context: ctx) }
                 if let a = store.interest(for: row) { interestCard(a) }
                 if let meta { insightsCard(meta) }
                 if let meta { positionsAndRoles(p, meta) }
@@ -875,5 +880,39 @@ struct FlagChip: View {
             .background((flag.good ? Theme.good : Theme.bad).opacity(0.10), in: Capsule())
             .foregroundStyle(flag.good ? Theme.good : Theme.bad)
             .help(flag.detail)
+    }
+}
+
+/// When to bid for a player, and why.
+struct BidCard: View {
+    let row: PlayerRow
+    let context: BidContext
+
+    var body: some View {
+        let signals = BidSignals.of(row, context)
+        if !signals.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("When to bid").font(.headline)
+                    Spacer()
+                    if let a = BidSignals.advice(signals) {
+                        Text(a.text).font(.callout.weight(.semibold)).foregroundStyle(BidColor.color(a.kind))
+                    }
+                }
+                ForEach(signals) { s in
+                    Label {
+                        Text(s.text).font(.callout)
+                    } icon: {
+                        Image(systemName: s.kind == .opportunity ? "checkmark.circle" : s.kind == .blocked ? "xmark.octagon" : "exclamationmark.triangle")
+                            .foregroundStyle(BidColor.color(s.kind))
+                    }
+                }
+                if let n2 = row.person.nat2, !n2.isEmpty {
+                    Text("Also holds: " + n2.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fmCard()
+        }
     }
 }

@@ -398,8 +398,15 @@ struct SaveImportControl: View {
                     Text("Save: \(s.file)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         .help("Imported \(s.exportedAt ?? "") · FM build \(s.build)")
                 }
-                Button(store.saveStats == nil ? "Import save…" : "Re-import…") { store.importSave() }
-                    .help("Read season and career stats from an FM save (.fm). Save in FM first so the file is current.")
+                Menu(store.saveStats == nil ? "Import save…" : "Re-import…") {
+                    Button("Import stats from a save…") { store.importSave() }
+                    Button("Load everything from a save (no game needed)…") { store.importSave(everything: true) }
+                        .help("Replaces the scan with the save's players and staff. No live fitness, injuries or hidden values from memory.")
+                } primaryAction: {
+                    store.importSave()
+                }
+                .fixedSize()
+                .help("Read season and career stats from an FM save (.fm). Save in FM first so the file is current.")
             }
         }
     }

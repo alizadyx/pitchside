@@ -318,4 +318,6 @@ public final class LeagueIndex: @unchecked Sendable {
 /// The last-season index used by scouting columns and filters (set by the app when it's built).
 public enum ScoutContext {
     nonisolated(unsafe) public static var lastSeason: LeagueIndex?
+    /// Context for bid signals and signing rules (set by the app).
+    nonisolated(unsafe) public static var bid: BidContext?
 }

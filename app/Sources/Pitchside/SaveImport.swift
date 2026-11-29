@@ -88,13 +88,15 @@ enum SaveImporter {
     }
 
     /// Imports `save` and writes save-stats.json next to the export. Progress runs 0…1.
-    static func importSave(_ save: URL, status: @escaping (Double, String) -> Void) throws -> SaveStats {
+    static var rosterURL: URL { ScoutFiles.dir.appendingPathComponent("save-roster.json") }
+
+    static func importSave(_ save: URL, roster: Bool = false, status: @escaping (Double, String) -> Void) throws -> SaveStats {
         try prepare(status)
         guard let script = Bundle.main.url(forResource: "export_save", withExtension: "py", subdirectory: "SaveReader") else {
             throw Failure("The save reader script is missing from the app. Rebuild it with make-app.sh.")
         }
         let tmp = ScoutFiles.dir.appendingPathComponent("save-stats.tmp.json")
-        try run(envPython, ["-I", script.path, save.path, tmp.path]) { line in
+        try run(envPython, ["-I", script.path, save.path, tmp.path] + (roster ? ["--roster", rosterURL.path] : [])) { line in
             let parts = line.split(separator: " ", maxSplits: 2)
             if parts.count == 3, parts[0] == "progress", let p = Double(parts[1]) {
                 status(0.1 + 0.85 * p, String(parts[2]))
@@ -130,23 +132,33 @@ extension Store {
     func loadSaveStats() {
         Task.detached(priority: .utility) {
             guard let data = try? Data(contentsOf: SaveStats.url), let s = try? SaveStats.load(data) else { return }
-            await MainActor.run { self.saveStats = s; self.rebuildLeague() }
+            await MainActor.run { self.saveStats = s; self.saveStatsChanged() }
         }
     }
 
-    func importSave() {
+    /// Imports a save's stats; with `everything`, also replaces the scan with the save's players and staff
+    /// (for when the game isn't running or the reader can't be used).
+    func importSave(everything: Bool = false) {
         guard saveImport == nil, let url = SaveImporter.chooseSave() else { return }
         saveImport = (0, "Starting…")
+        let names = saveNames
         Task.detached(priority: .userInitiated) {
             do {
-                let s = try SaveImporter.importSave(url) { p, m in
+                let s = try SaveImporter.importSave(url, roster: everything) { p, m in
                     Task { @MainActor in if self.saveImport != nil { self.saveImport = (p, m) } }
+                }
+                if everything {
+                    let offsets = try Store.loadScanOffsets()
+                    let file = try SaveRoster.export(Data(contentsOf: SaveImporter.rosterURL), stats: s, names: names, offsets: offsets)
+                    try JSONEncoder().encode(file).write(to: ScoutFiles.export, options: .atomic)
+                    try? FileManager.default.removeItem(at: SaveImporter.rosterURL)
                 }
                 await MainActor.run {
                     self.saveStats = s
-                    self.rebuildLeague()
+                    self.saveStatsChanged()
                     self.saveImport = nil
                     self.saveImportError = nil
+                    if everything { self.reload() }
                 }
             } catch {
                 await MainActor.run {

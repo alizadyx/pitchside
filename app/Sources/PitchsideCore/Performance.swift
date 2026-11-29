@@ -58,6 +58,110 @@ public enum Performance {
         return out
     }
 
+    /// The Performance screen's views, each with its own columns and notes.
+    public enum Tab: String, CaseIterable, Identifiable, Sendable {
+        case overview = "Overview", attacking = "Attacking", creating = "Creating", defending = "Defending",
+             goalkeeping = "Goalkeeping"
+        public var id: String { rawValue }
+    }
+
+    /// A squad player with the stats being shown.
+    public struct Entry: Sendable {
+        public let row: PlayerRow
+        public let line: SaveStats.Line
+        public init(row: PlayerRow, line: SaveStats.Line) { self.row = row; self.line = line }
+    }
+
+    /// Notes for one view. Per-90 leaders need `minMinutes` (five full matches by default) so a cameo
+    /// doesn't top the list; totals need a few matches.
+    public static func notes(_ view: Tab, _ entries: [Entry], minMinutes: Int = 450) -> [Note] {
+        var out: [Note] = []
+        func note(_ e: Entry, _ t: String, _ tone: Tone) { out.append(Note(player: e.row.id, name: e.row.name, text: t, tone: tone)) }
+        func f(_ v: Double, _ d: Int = 1) -> String { String(format: "%.\(d)f", v) }
+        let played = entries.filter { $0.line.apps >= 3 }
+        let regulars = entries.filter { $0.line.minutes >= minMinutes }
+        func best(_ list: [Entry], _ key: (SaveStats.Line) -> Double?) -> (Entry, Double)? {
+            list.compactMap { e in key(e.line).map { (e, $0) } }.max { $0.1 < $1.1 }
+        }
+        switch view {
+        case .overview:
+            if let (e, g) = best(played, { Double($0.goals) }), g > 0 {
+                note(e, "Top scorer: \(Int(g)) goals in \(e.line.apps) matches", .info)
+            }
+            if let (e, a) = best(played, { Double($0.assists) }), a > 0 {
+                note(e, "Most assists: \(Int(a)) in \(e.line.apps) matches", .info)
+            }
+            if let (e, r) = best(played.filter { $0.line.rated >= 5 }, { $0.rated > 0 ? $0.rating : nil }) {
+                note(e, "Best average rating: \(f(r, 2)) over \(e.line.rated) matches", .good)
+            }
+            if let (e, p) = best(played, { Double($0.pom) }), p >= 2 { note(e, "Player of the match \(Int(p)) times", .good) }
+            for e in played where e.line.rated >= 5 && e.line.rating < 6.5 {
+                note(e, "Struggling: averaging \(f(e.line.rating, 2)) over \(e.line.rated) matches", .bad)
+            }
+        case .attacking:
+            if let (e, v) = best(regulars, { $0.per90(Double($0.goals)) }), v > 0 {
+                note(e, "Most goals per 90: \(f(v, 2)) (\(e.line.goals) in \(e.line.minutes) min)", .good)
+            }
+            for e in played {
+                let d = e.line.goalsMinusXg
+                if d >= 2 { note(e, "Finishing above his chances: \(e.line.goals) goals from \(f(e.line.xg)) xG", .good) }
+                else if d <= -2 { note(e, "Missing chances: \(e.line.goals) goals from \(f(e.line.xg)) xG", .bad) }
+            }
+            if let (e, c) = best(entries.filter { $0.line.shots >= 15 }, { $0.conversion }) {
+                note(e, "Best conversion: \(Int(c.rounded()))% of \(e.line.shots) shots scored", .info)
+            }
+            for e in entries where e.line.shots >= 20 {
+                if let a = e.line.shotAccuracy, a < 30 { note(e, "Shooting wild: \(Int(a.rounded()))% of shots on target", .bad) }
+            }
+        case .creating:
+            if let (e, v) = best(regulars, { $0.per90(Double($0.assists)) }), v > 0 {
+                note(e, "Most assists per 90: \(f(v, 2))", .good)
+            }
+            if let (e, v) = best(regulars, { $0.per90($0.xgi) }), v > 0 {
+                note(e, "Most involved: \(f(v, 2)) xG+xA per 90", .info)
+            }
+            if let (e, v) = best(regulars, { $0.per90(Double($0.keyPasses)) }), v > 0 {
+                note(e, "Most key passes: \(f(v)) per 90", .info)
+            }
+            for e in played where e.line.xa >= 2 && Double(e.line.assists) <= e.line.xa - 2 {
+                note(e, "Unlucky creator: \(e.line.assists) assists from \(f(e.line.xa)) xA", .info)
+            }
+            if let (e, c) = best(entries.filter { $0.line.crosses >= 20 }, { $0.crossPct }) {
+                note(e, "Best crosser: \(Int(c.rounded()))% of \(e.line.crosses) crosses found a man", .good)
+            }
+        case .defending:
+            if let (e, v) = best(regulars, { $0.per90(Double($0.tacklesWon)) }), v > 0 {
+                note(e, "Most tackles won: \(f(v)) per 90", .good)
+            }
+            if let (e, v) = best(regulars, { $0.per90(Double($0.interceptions)) }), v > 0 {
+                note(e, "Reads the game: \(f(v)) interceptions per 90", .good)
+            }
+            if let (e, h) = best(entries.filter { $0.line.aerials >= 20 }, { $0.headerPct }) {
+                note(e, "Dominant in the air: \(Int(h.rounded()))% of headers won", .good)
+            }
+            for e in entries where e.line.tackles >= 20 {
+                if let t = e.line.tacklePct, t < 60 { note(e, "Loses his tackles: \(Int(t.rounded()))% won", .bad) }
+            }
+            for e in entries where e.line.mistakes >= 2 {
+                note(e, "\(e.line.mistakes) mistakes leading to goals", .bad)
+            }
+        case .goalkeeping:
+            let keepers = entries.filter { $0.row.isGoalkeeper && $0.line.apps > 0 }
+            for e in keepers {
+                if let s = e.line.savePct, e.line.shotsOnTargetFaced >= 20 {
+                    note(e, "Saves \(Int(s.rounded()))% of shots on target", s >= 70 ? .good : s < 62 ? .bad : .info)
+                }
+                let xp = e.line.xgPrevented
+                if abs(xp) >= 1 {
+                    note(e, xp > 0 ? "Saved \(f(xp)) goals more than expected" : "Let in \(f(-xp)) goals more than expected",
+                         xp > 0 ? .good : .bad)
+                }
+                if e.line.cleanSheets > 0 { note(e, "\(e.line.cleanSheets) clean sheets in \(e.line.apps) matches", .info) }
+            }
+        }
+        return out
+    }
+
     /// Column keys that only native-reader scans can fill.
     public static let columnKeys: Set<String> = ["apps", "goals", "assists", "xg", "xa", "avgRating", "passPct", "kmPerMatch"]
 }

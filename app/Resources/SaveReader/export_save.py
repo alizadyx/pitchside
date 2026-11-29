@@ -31,7 +31,14 @@ def line(h):
             r2(h.average_rating) or 0, h.player_of_the_match or 0, h.shots or 0, h.shots_on_target or 0,
             h.passes_attempted or 0, h.passes_completed or 0, h.tackles_attempted or 0, h.tackles_completed or 0,
             h.interceptions or 0, r2(h.distance_km) or 0, h.yellow_cards or 0, h.red_cards or 0,
-            h.clean_sheets or 0]
+            h.clean_sheets or 0,
+            # version 3
+            h.key_passes or 0, h.clear_cut_chances_created or 0, h.crosses_attempted or 0, h.crosses_completed or 0,
+            h.dribbles or 0, h.progressive_passes or 0, h.aerial_challenges_attempted or 0, h.headers_won or 0,
+            h.clearances or 0, h.blocks or 0, h.possession_won or 0, h.possession_lost or 0, h.fouls_made or 0,
+            h.mistakes_leading_to_goal or 0, h.goals_allowed or 0, h.saves_held or 0, h.saves_parried or 0,
+            h.saves_tipped or 0, h.shots_on_target_faced or 0, r2(h.expected_goals_prevented) or 0,
+            r2(h.non_penalty_expected_goals) or 0]
 
 
 def merge(a, b):
@@ -97,8 +104,32 @@ def main():
             [m.date.isoformat() if m.date else None, m.opponent_club_name or "", m.minutes or 0, m.goals or 0,
              m.assists or 0, r2(m.rating) or 0, m.passes_attempted or 0, m.passes_completed or 0])
 
+    # Your club's first-team fixtures, with results where played.
+    progress(0.9, "Reading fixtures…")
+    managed = list(s.managed_clubs())
+    club_uid = managed[0].club_uid if managed else None
+    stage_names = {}
+    for c in s.competitions():
+        for sid in (c.stage_ids or []):
+            if c.name:
+                stage_names[sid] = c.name
+    fixtures = []
+    if club_uid is not None:
+        for f in s.fixtures():
+            home = f.home_club_uid == club_uid and f.home_team_slot == 0
+            away = f.away_club_uid == club_uid and f.away_team_slot == 0
+            if not (home or away) or f.date is None:
+                continue
+            gf, ga = (f.home_goals, f.away_goals) if home else (f.away_goals, f.home_goals)
+            fixtures.append([f.date.isoformat(), f.kick_off_time.strftime("%H:%M") if f.kick_off_time else None,
+                             "H" if home else "A", (f.away_club_name if home else f.home_club_name) or "",
+                             f.competition_name or stage_names.get(f.stage_id) or "", gf, ga, bool(f.played)])
+        fixtures.sort(key=lambda x: (x[0], x[1] or ""))
+
     out = {
-        "version": 2,
+        "version": 3,
+        "club": managed[0].club_name if managed else None,
+        "fixtures": fixtures,
         "idKind": "unique_id",
         "file": info.file_name,
         "build": info.build,
@@ -107,7 +138,10 @@ def main():
         "fmsave": getattr(fmsave, "__version__", ""),
         "fields": ["starts", "subs", "minutes", "goals", "assists", "xg", "xa", "rated", "rating", "pom", "shots",
                    "onTarget", "passes", "passesCompleted", "tackles", "tacklesWon", "interceptions", "km",
-                   "yellow", "red", "cleanSheets"],
+                   "yellow", "red", "cleanSheets", "keyPasses", "cccCreated", "crosses", "crossesCompleted",
+                   "dribbles", "progressivePasses", "aerials", "headersWon", "clearances", "blocks", "possessionWon",
+                   "possessionLost", "fouls", "mistakes", "goalsAllowed", "savesHeld", "savesParried", "savesTipped",
+                   "shotsOnTargetFaced", "xgPrevented", "npxg"],
         "career": {str(uid): [[y, club, g] + v for (y, club, g), v in sorted(rows.items())]
                    for uid, rows in career.items()},
         "current": {str(uid): v for uid, v in current.items()},

@@ -3,60 +3,139 @@ import Foundation
 /// Season, career and recent-match stats imported from an FM save (via fmsave; see Resources/SaveReader).
 public struct SaveStats: Sendable {
     /// One block of stats: a season at a club, this season so far, or a career total.
+    /// Stored as the exporter's number list (see `fields` in the JSON, version 3); named accessors below.
     public struct Line: Sendable, Equatable {
-        public var starts = 0, subs = 0, minutes = 0, goals = 0, assists = 0
-        public var xg = 0.0, xa = 0.0
-        public var rated = 0, rating = 0.0
-        public var pom = 0, shots = 0, onTarget = 0, passes = 0, passesCompleted = 0
-        public var tackles = 0, tacklesWon = 0, interceptions = 0
-        public var km = 0.0
-        public var yellow = 0, red = 0, cleanSheets = 0
+        public static let count = 42
+        enum F: Int {
+            case starts, subs, minutes, goals, assists, xg, xa, rated, rating, pom, shots, onTarget, passes,
+                 passesCompleted, tackles, tacklesWon, interceptions, km, yellow, red, cleanSheets, keyPasses,
+                 cccCreated, crosses, crossesCompleted, dribbles, progressivePasses, aerials, headersWon,
+                 clearances, blocks, possessionWon, possessionLost, fouls, mistakes, goalsAllowed, savesHeld,
+                 savesParried, savesTipped, shotsOnTargetFaced, xgPrevented, npxg
+        }
+        var v: [Double]
         /// Matches in blocks that record distance (older seasons often have none).
         public var kmApps = 0
 
-        public init() {}
+        public init() { v = Array(repeating: 0, count: Self.count) }
 
-        public var apps: Int { starts + subs }
-
-        /// From the exporter's number list (see `fields` in the JSON).
-        init(_ v: ArraySlice<Any>) {
-            var it = v.makeIterator()
-            func i() -> Int { (it.next() as? NSNumber)?.intValue ?? 0 }
-            func d() -> Double { (it.next() as? NSNumber)?.doubleValue ?? 0 }
-            starts = i(); subs = i(); minutes = i(); goals = i(); assists = i()
-            xg = d(); xa = d(); rated = i(); rating = d(); pom = i(); shots = i(); onTarget = i()
-            passes = i(); passesCompleted = i(); tackles = i(); tacklesWon = i(); interceptions = i()
-            km = d(); yellow = i(); red = i(); cleanSheets = i()
-            kmApps = km > 0 ? starts + subs : 0
+        init(_ values: ArraySlice<Any>) {
+            v = values.prefix(Self.count).map { ($0 as? NSNumber)?.doubleValue ?? 0 }
+            if v.count < Self.count { v += Array(repeating: 0, count: Self.count - v.count) }
+            kmApps = v[F.km.rawValue] > 0 ? Int(v[0] + v[1]) : 0
         }
+
+        subscript(_ f: F) -> Double {
+            get { v[f.rawValue] }
+            set { v[f.rawValue] = newValue }
+        }
+        private func i(_ f: F) -> Int { Int(v[f.rawValue]) }
+
+        public var starts: Int { i(.starts) }
+        public var subs: Int { i(.subs) }
+        public var apps: Int { starts + subs }
+        public var minutes: Int { i(.minutes) }
+        public var goals: Int { i(.goals) }
+        public var assists: Int { i(.assists) }
+        public var xg: Double { self[.xg] }
+        public var xa: Double { self[.xa] }
+        public var npxg: Double { self[.npxg] }
+        public var rated: Int { i(.rated) }
+        public var rating: Double { self[.rating] }
+        public var pom: Int { i(.pom) }
+        public var shots: Int { i(.shots) }
+        public var onTarget: Int { i(.onTarget) }
+        public var passes: Int { i(.passes) }
+        public var passesCompleted: Int { i(.passesCompleted) }
+        public var tackles: Int { i(.tackles) }
+        public var tacklesWon: Int { i(.tacklesWon) }
+        public var interceptions: Int { i(.interceptions) }
+        public var km: Double { self[.km] }
+        public var yellow: Int { i(.yellow) }
+        public var red: Int { i(.red) }
+        public var cleanSheets: Int { i(.cleanSheets) }
+        public var keyPasses: Int { i(.keyPasses) }
+        public var cccCreated: Int { i(.cccCreated) }
+        public var crosses: Int { i(.crosses) }
+        public var crossesCompleted: Int { i(.crossesCompleted) }
+        public var dribbles: Int { i(.dribbles) }
+        public var progressivePasses: Int { i(.progressivePasses) }
+        public var aerials: Int { i(.aerials) }
+        public var headersWon: Int { i(.headersWon) }
+        public var clearances: Int { i(.clearances) }
+        public var blocks: Int { i(.blocks) }
+        public var possessionWon: Int { i(.possessionWon) }
+        public var possessionLost: Int { i(.possessionLost) }
+        public var fouls: Int { i(.fouls) }
+        public var mistakes: Int { i(.mistakes) }
+        public var goalsAllowed: Int { i(.goalsAllowed) }
+        public var saves: Int { i(.savesHeld) + i(.savesParried) + i(.savesTipped) }
+        public var shotsOnTargetFaced: Int { i(.shotsOnTargetFaced) }
+        public var xgPrevented: Double { self[.xgPrevented] }
+
+        // Rates. Per 90 needs minutes; nil when there are none (stats read from memory have no minutes).
+        public func per90(_ x: Double) -> Double? { minutes > 0 ? x * 90 / Double(minutes) : nil }
+        public func pct(_ a: Int, _ b: Int) -> Double? { b > 0 ? Double(a) / Double(b) * 100 : nil }
+        public var xgi: Double { xg + xa }
+        public var goalsMinusXg: Double { Double(goals) - xg }
+        public var minutesPerGoal: Double? { goals > 0 && minutes > 0 ? Double(minutes) / Double(goals) : nil }
+        public var shotAccuracy: Double? { pct(onTarget, shots) }
+        public var conversion: Double? { pct(goals, shots) }
+        public var passPct: Double? { pct(passesCompleted, passes) }
+        public var crossPct: Double? { pct(crossesCompleted, crosses) }
+        public var tacklePct: Double? { pct(tacklesWon, tackles) }
+        public var headerPct: Double? { pct(headersWon, aerials) }
+        public var savePct: Double? { pct(saves, shotsOnTargetFaced) }
+        public var kmPerMatch: Double? { kmApps > 0 && km > 0 ? km / Double(kmApps) : nil }
 
         public static func + (a: Line, b: Line) -> Line {
             var o = Line()
-            o.starts = a.starts + b.starts; o.subs = a.subs + b.subs; o.minutes = a.minutes + b.minutes
-            o.goals = a.goals + b.goals; o.assists = a.assists + b.assists
-            o.xg = a.xg + b.xg; o.xa = a.xa + b.xa
-            o.rated = a.rated + b.rated
-            o.rating = o.rated > 0 ? (a.rating * Double(a.rated) + b.rating * Double(b.rated)) / Double(o.rated) : 0
-            o.pom = a.pom + b.pom; o.shots = a.shots + b.shots; o.onTarget = a.onTarget + b.onTarget
-            o.passes = a.passes + b.passes; o.passesCompleted = a.passesCompleted + b.passesCompleted
-            o.tackles = a.tackles + b.tackles; o.tacklesWon = a.tacklesWon + b.tacklesWon
-            o.interceptions = a.interceptions + b.interceptions; o.km = a.km + b.km
-            o.yellow = a.yellow + b.yellow; o.red = a.red + b.red; o.cleanSheets = a.cleanSheets + b.cleanSheets
+            for k in 0..<count { o.v[k] = a.v[k] + b.v[k] }
+            let rated = a.rated + b.rated
+            o[.rating] = rated > 0 ? (a.rating * Double(a.rated) + b.rating * Double(b.rated)) / Double(rated) : 0
             o.kmApps = a.kmApps + b.kmApps
             return o
         }
 
-        /// The same numbers in the match-stat fields of a person, so the Performance table and notes
-        /// can show them like the stats read from memory.
+        /// Stats read from memory (no minutes or the extra counters).
+        public static func from(_ p: Person) -> Line {
+            var o = Line()
+            guard let apps = p.apps else { return o }
+            o[.starts] = Double(apps); o[.goals] = Double(p.gls ?? 0); o[.assists] = Double(p.ast ?? 0)
+            o[.xg] = p.xg ?? 0; o[.xa] = p.xa ?? 0; o[.shots] = Double(p.sht ?? 0); o[.onTarget] = Double(p.sot ?? 0)
+            o[.passes] = Double(p.pas ?? 0); o[.passesCompleted] = Double(p.pcm ?? 0)
+            if let r = p.rat { o[.rated] = Double(apps); o[.rating] = r }
+            if let d = p.dst, d > 0 { o[.km] = d; o.kmApps = apps }
+            return o
+        }
+
+        /// The same numbers in the match-stat fields of a person (notes and profile use them).
         public func applied(to p: Person) -> Person {
             var x = p
             x.apps = apps; x.gls = goals; x.ast = assists; x.sht = shots; x.sot = onTarget
             x.pas = passes; x.pcm = passesCompleted
             x.xg = (xg * 100).rounded() / 100; x.xa = (xa * 100).rounded() / 100
-            // km a match over the matches that record distance, expressed as a total over all matches
-            x.dst = km > 0 && kmApps > 0 ? km / Double(kmApps) * Double(apps) : nil
+            x.dst = kmPerMatch.map { $0 * Double(apps) }
             x.rat = rated > 0 ? (rating * 100).rounded() / 100 : nil
             return x
+        }
+    }
+
+    /// One of your club's first-team fixtures.
+    public struct Fixture: Sendable, Identifiable {
+        public var id: String { "\(date)-\(opponent)" }
+        public let date: String
+        public let time: String?
+        public let home: Bool
+        public let opponent: String
+        public let competition: String
+        public let goalsFor: Int?, goalsAgainst: Int?
+        public let played: Bool
+
+        /// "W", "D" or "L" for a played match.
+        public var result: String? {
+            guard played, let f = goalsFor, let a = goalsAgainst else { return nil }
+            return f > a ? "W" : f == a ? "D" : "L"
         }
     }
 
@@ -86,6 +165,8 @@ public struct SaveStats: Sendable {
     public let career: [UInt32: [Season]]
     public let current: [UInt32: (club: String, line: Line)]
     public let matches: [UInt32: [Match]]
+    public let club: String?
+    public let fixtures: [Fixture]
     /// The latest season in the save's history (the one just finished, early in a new season).
     public let lastSeasonYear: Int?
 
@@ -97,7 +178,8 @@ public struct SaveStats: Sendable {
             throw CocoaError(.fileReadCorruptFile)
         }
         // Version 1 keyed players by fmsave's own uid, which isn't the id the game uses: import again.
-        guard ((j["version"] as? NSNumber)?.intValue ?? 1) >= 2 else { throw CocoaError(.fileReadUnsupportedScheme) }
+        // Version 3 adds the extra counters and fixtures: older imports are read again.
+        guard ((j["version"] as? NSNumber)?.intValue ?? 1) >= 3 else { throw CocoaError(.fileReadUnsupportedScheme) }
         var career: [UInt32: [Season]] = [:]
         var maxYear: Int?
         for (k, v) in j["career"] as? [String: [[Any]]] ?? [:] {
@@ -128,6 +210,14 @@ public struct SaveStats: Sendable {
         return SaveStats(file: j["file"] as? String ?? "", build: j["build"] as? String ?? "",
                          gameDate: j["gameDate"] as? String, exportedAt: j["exportedAt"] as? String,
                          career: career, current: current, matches: matches,
+                         club: j["club"] as? String,
+                         fixtures: (j["fixtures"] as? [[Any]] ?? []).compactMap { f in
+                             guard f.count >= 8, let d = f[0] as? String else { return nil }
+                             return Fixture(date: d, time: f[1] as? String, home: (f[2] as? String) == "H",
+                                            opponent: f[3] as? String ?? "", competition: f[4] as? String ?? "",
+                                            goalsFor: (f[5] as? NSNumber)?.intValue, goalsAgainst: (f[6] as? NSNumber)?.intValue,
+                                            played: (f[7] as? NSNumber)?.boolValue ?? false)
+                         },
                          lastSeasonYear: lastSeason(gameDate: j["gameDate"] as? String) ?? maxYear)
     }
 
@@ -137,6 +227,14 @@ public struct SaveStats: Sendable {
         guard let g = gameDate, g.count >= 7, let y = Int(g.prefix(4)), let m = Int(g.dropFirst(5).prefix(2)) else { return nil }
         return m >= 7 ? y - 1 : y - 2
     }
+
+    /// The first unplayed fixture on or after `date` (yyyy-MM-dd).
+    public func nextFixture(after date: String?) -> Fixture? {
+        fixtures.first { !$0.played && $0.date >= (date ?? gameDate ?? "") }
+    }
+
+    /// The latest played fixtures, newest last.
+    public func recentResults(_ n: Int) -> [Fixture] { Array(fixtures.filter { $0.result != nil }.suffix(n)) }
 
     /// Competitive club football in one season, summed over clubs (a player who moved mid-season).
     public func season(_ uid: UInt32, year: Int) -> Line? {

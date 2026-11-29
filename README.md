@@ -171,6 +171,8 @@ Patches can move data around in memory. If a scan finds very few players, or val
   [fmsave](https://github.com/rhiever/fmsave). It needs Python 3.12 or newer (`brew install python`); the
   first import installs fmsave into a private environment. Save in FM first so the file is current.
 - **Live match stats** (Performance → Recent) cover only matches played since the save was loaded. Native reader only.
+- **Home** shows your next match and recent results (from the imported save), squad fitness (from the last scan),
+  standouts and shortlist alerts. Fixtures are as fresh as your last import.
 - **Tactics advice comes from attributes only.** It doesn't know your opponents, your players' morale or
   how they've been playing, so treat it as a starting point and adjust in-game.
 - Out of Possession roles are scored on their key attributes only (FM's role cards list up to eight and

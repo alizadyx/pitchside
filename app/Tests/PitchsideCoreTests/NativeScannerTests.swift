@@ -138,7 +138,9 @@ final class NativeScannerTests: XCTestCase {
 
     func testSaveStatsLoad() throws {
         let json = """
-        {"version":2,"file":"Test.fm","build":"27","gameDate":"2029-07-01","exportedAt":"x",
+        {"version":3,"file":"Test.fm","build":"27","club":"Horsham",
+         "fixtures":[["2029-04-23","20:00","H","Buxton","",0,0,true],["2029-04-14","15:00","A","Scunthorpe United","",0,1,true],
+                     ["2029-07-14","19:30","A","Poole Town","",null,null,false]],"gameDate":"2029-07-01","exportedAt":"x",
          "career":{"7":[[2027,"Horsham","club",30,4,2800,5,2,3.5,1.2,34,6.9,1,40,15,900,800,30,20,10,300.5,3,0,0],
                         [2028,"Horsham","club",20,0,1800,2,1,1.0,0.5,20,7.1,0,10,4,500,450,10,5,5,200.0,1,0,0],
                         [2028,"Dartford","club",5,1,450,1,0,0.4,0.1,6,6.5,0,3,1,100,80,2,1,1,50.0,0,0,0],
@@ -159,7 +161,14 @@ final class NativeScannerTests: XCTestCase {
         let p = last.applied(to: Person(id: 7, n: "A", ca: 1, pa: 1))
         XCTAssertEqual(p.apps, 26); XCTAssertEqual(p.gls, 3)
         XCTAssertEqual(Performance.kmPerMatch(p)!, 250.0 / 26, accuracy: 0.01)
-        XCTAssertThrowsError(try SaveStats.load(Data(#"{"version":1,"career":{}}"#.utf8)))
+        XCTAssertThrowsError(try SaveStats.load(Data(#"{"version":2,"career":{}}"#.utf8)))
+        // fixtures: next after the game date, results
+        XCTAssertEqual(s.nextFixture(after: "2029-07-01")?.opponent, "Poole Town")
+        XCTAssertEqual(s.fixtures.first { $0.opponent == "Scunthorpe United" }?.result, "L")
+        // rates
+        XCTAssertEqual(last.per90(Double(last.goals))!, 3.0 * 90 / 2250, accuracy: 0.0001)
+        XCTAssertEqual(last.xgi, 1.4 + 0.6, accuracy: 0.0001)
+        XCTAssertNil(SaveStats.Line().per90(1))
     }
 
     func testRejectsImplausibleAbility() throws {

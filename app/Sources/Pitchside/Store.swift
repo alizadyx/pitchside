@@ -47,6 +47,17 @@ final class Store {
     var saveStats: SaveStats?
     var saveImport: (progress: Double, message: String)?
     var saveImportError: String?
+
+    /// The game date as far as we know it: the later of the last scan and the imported save.
+    var currentGameDate: String? {
+        [meta?.gameDate, saveStats?.gameDate].compactMap { $0 }.max()
+    }
+
+    /// Your first team's next fixture, from the imported save.
+    var nextFixture: SaveStats.Fixture? { saveStats?.nextFixture(after: currentGameDate) }
+
+    /// When the export was last written (the last scan).
+    var lastScanDate: Date? { exportStamp }
     var nativeScanning = false
     var pingInFlight = false
     var ticks = 0

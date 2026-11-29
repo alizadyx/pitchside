@@ -48,10 +48,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case players, shortlist, radar, squad, performance, compare, staff, calibration
+    case home, players, shortlist, radar, squad, performance, compare, staff, calibration
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .home: "Home"
         case .players: "Players"
         case .squad: "Tactics & squad"
         case .performance: "Performance"
@@ -64,6 +65,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     }
     var icon: String {
         switch self {
+        case .home: "house"
         case .players: "person.2"
         case .shortlist: "star"
         case .radar: "chart.line.uptrend.xyaxis"
@@ -111,13 +113,19 @@ struct LogoMark: View {
 
 struct ContentView: View {
     @Environment(Store.self) private var store
-    @State private var section: SidebarItem? = .players
+    @State private var section: SidebarItem? = .home
     @State private var showFind = false
 
     var body: some View {
         @Bindable var store = store
         NavigationSplitView {
             List(selection: $section) {
+                Label {
+                    Text(SidebarItem.home.title)
+                } icon: {
+                    Image(systemName: SidebarItem.home.icon).frame(width: 22, alignment: .center)
+                }
+                .tag(SidebarItem.home)
                 ForEach(SidebarItem.groups) { group in
                     SwiftUI.Section(group.id) {
                         ForEach(group.items) { s in
@@ -156,6 +164,7 @@ struct ContentView: View {
                 Group {
                     switch section ?? .players {
                     case .players: PlayersView(shortlistOnly: false)
+                    case .home: HomeView()
                     case .squad: SquadView()
                     case .performance: PerformanceView()
                     case .compare: TeamsCompareView()
@@ -320,10 +329,10 @@ struct StatusBar: View {
             Spacer(minLength: 8)
             AgentLinkBadge(link: store.agentLink)
             if let m = store.meta {
-                if let n = m.nextMatch, let d = Ages.date(n) {
-                    Label("Next match \(d.formatted(.dateTime.day().month(.abbreviated)))", systemImage: "sportscourt")
+                if let f = store.nextFixture {
+                    Label("Next: \(f.opponent) (\(f.home ? "H" : "A")) · \(DateText.dayMonth(f.date))", systemImage: "sportscourt")
                         .lineLimit(1)
-                        .help("Your first team's next fixture, as of the last scan")
+                        .help("Your first team's next fixture, from the imported save")
                     dot
                 }
                 Text("\(store.allPlayers.count.formatted()) players · \(store.allStaff.count.formatted()) staff")

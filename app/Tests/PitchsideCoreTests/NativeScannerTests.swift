@@ -100,6 +100,18 @@ final class NativeScannerTests: XCTestCase {
         XCTAssertTrue(r.export.meta.warnings?.contains { $0.contains("Very few players") } ?? false)
     }
 
+    func testFitnessHelpers() {
+        XCTAssertEqual(FMDate.adding(2028 << 16 | 50, days: 21), "2028-03-11")
+        XCTAssertEqual(DateText.dayMonth("2028-03-11"), "11 Mar")
+        var p = Person(id: 1, n: "A", ca: 100, pa: 120)
+        p.injr = "2028-03-11"
+        XCTAssertEqual(Fitness.daysOut(p, today: "2028-03-01"), 10)
+        XCTAssertNil(Fitness.daysOut(p, today: "2028-03-11"))
+        XCTAssertFalse(Fitness.isInjured(p, today: nil))
+        XCTAssertEqual(Fitness.conditionLevel(93), .good)
+        XCTAssertEqual(Fitness.conditionLevel(64), .bad)
+    }
+
     func testRejectsImplausibleAbility() throws {
         let m = FakeMemory()
         m.regions = [(0x10000, [UInt8](repeating: 0, count: 0x1000))]

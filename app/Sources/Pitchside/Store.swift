@@ -246,7 +246,10 @@ final class Store {
             let have = Set(squad.map(\.id))
             squad += teamRows.filter { $0.person.club == myClub && !have.contains($0.id) }
         }
-        let settings = Rotation.Settings(matches: rotationMatches, unavailable: rotationUnavailable, locked: rotationLocked)
+        // Injured players (native reader) are left out automatically.
+        let injured = Set(squad.filter { Fitness.isInjured($0.person, today: meta.gameDate) }.map(\.id))
+        let settings = Rotation.Settings(matches: rotationMatches, unavailable: rotationUnavailable.union(injured),
+                                         locked: rotationLocked)
         rotationPlan = Rotation.plan(formation: formation, squad: squad, meta: meta, settings: settings)
     }
 
@@ -358,6 +361,7 @@ final class Store {
            let p = try? JSONDecoder().decode([NamedFilter].self, from: d) { savedPresets = p }
         filter.gender = genderFilter
         staffFilter.gender = genderFilter
+        addFitnessColumnsOnce()
         loadReport()
         startPolling()
         reload()
@@ -652,6 +656,16 @@ final class Store {
         if let i = ids.firstIndex(of: c.id) { ids.remove(at: i) } else { ids.append(c.id) }
         columnSets[table] = ids
         columnsChanged(table)
+    }
+
+    /// 0.15: put condition, sharpness and injury in front of a My squad column set saved before they existed.
+    private func addFitnessColumnsOnce() {
+        guard !UserDefaults.standard.bool(forKey: "fitnessColumnsAdded") else { return }
+        UserDefaults.standard.set(true, forKey: "fitnessColumnsAdded")
+        guard var ids = columnSets["squad"] else { return }
+        let add = ["gen.condition", "gen.sharpness", "gen.injury"].filter { !ids.contains($0) }
+        ids.insert(contentsOf: add, at: 0)
+        columnSets["squad"] = ids
     }
 
     func resetColumns(_ table: String) {

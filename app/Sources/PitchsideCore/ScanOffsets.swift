@@ -164,6 +164,10 @@ public struct ScanOffsets: Sendable {
         public var positions = 0x150, attributes = 0x15F, attributeScale = 5, value = 0x234, askingPrice = 0x238
         public var attributeMap: [(String, Int)] = []
         public var hiddenMap: [(String, Int)] = []
+        /// Fitness (0 = not read): condition and sharpness are i16 hundredths of a percent.
+        public var condition = 0, sharpness = 0, jadedness = 0
+        /// Pointer to the injury list holder; each injury has its start date and min/max days out.
+        public var injuries = 0, injuryStart = 0x20, injuryMaxDays = 0x28, injuryMinDays = 0x2A
         public var positionKeys = ["GK", "SW", "DL", "DC", "DR", "DM", "ML", "MC", "MR", "AML", "AMC", "AMR", "ST", "WBL", "WBR"]
     }
     public struct Staff: Sendable {
@@ -241,6 +245,10 @@ public struct ScanOffsets: Sendable {
             int(p["Positions"], &o.player.positions); int(p["Attributes"], &o.player.attributes)
             int(p["AttributeScale"], &o.player.attributeScale); int(p["Value"], &o.player.value)
             int(p["AskingPrice"], &o.player.askingPrice)
+            int(p["Condition"], &o.player.condition); int(p["Sharpness"], &o.player.sharpness)
+            int(p["Jadedness"], &o.player.jadedness); int(p["Injuries"], &o.player.injuries)
+            int(p["InjuryStart"], &o.player.injuryStart); int(p["InjuryMaxDays"], &o.player.injuryMaxDays)
+            int(p["InjuryMinDays"], &o.player.injuryMinDays)
             if let m = map(p["AttributeMap"]) { o.player.attributeMap = m }
             if let m = map(p["HiddenMap"]) { o.player.hiddenMap = m }
             if let a = p["PositionKeys"]?.array { o.player.positionKeys = a.compactMap(\.string) }

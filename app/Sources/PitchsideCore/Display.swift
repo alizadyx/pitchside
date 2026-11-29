@@ -190,6 +190,13 @@ public enum DateText {
         guard parts.count >= 2, let y = Int(parts[0]), let m = Int(parts[1]), (1...12).contains(m) else { return iso }
         return "\(months[m - 1]) \(y)"
     }
+
+    /// "2028-03-11" → "11 Mar"; anything else is returned as it is.
+    public static func dayMonth(_ iso: String) -> String {
+        let parts = iso.split(separator: "-")
+        guard parts.count == 3, let m = Int(parts[1]), let d = Int(parts[2]), (1...12).contains(m) else { return iso }
+        return "\(d) \(months[m - 1])"
+    }
 }
 
 /// Colours a score by how it compares with a reference (usually your XI level), so the gaps

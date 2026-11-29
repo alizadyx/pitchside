@@ -86,6 +86,18 @@ static void player_block(uint8_t *o, uint16_t ca, uint16_t pa, uint8_t attr) {
     put<uint8_t>(o, 0x157 + 0x18, 15 * 5); put<uint8_t>(o, 0x157 + 0x19, 8 * 5);   // left 15, right 8
     for (int i = 0; i < 15; i++) put<uint8_t>(o, 0x148 + i, 1);
     put<uint8_t>(o, 0x148 + 12, 20);                                              // ST natural
+    put<int16_t>(o, 0x254, 9300); put<int16_t>(o, 0x250, 8100); put<int16_t>(o, 0x252, 150);  // fitness
+    // injury list holder -> vector<injury*>; empty for most players
+    void **vec = (void **)calloc(1, 24); put(o, 0xF0, (void *)vec);
+}
+
+// Adds an injury that started on day `doy` of 2028 and lasts min..max days.
+static void injure(uint8_t *o, int doy, uint16_t minDays, uint16_t maxDays) {
+    void **vec = *(void ***)(o + 0xF0);
+    void *inj = calloc(1, 0x40);
+    put<uint32_t>(inj, 0x20, fmdate(2028, doy)); put<uint16_t>(inj, 0x28, maxDays); put<uint16_t>(inj, 0x2A, minDays);
+    void **arr = (void **)calloc(2, 8); arr[0] = inj;
+    vec[0] = arr; vec[1] = arr + 1; vec[2] = arr + 1;
 }
 
 int main() {
@@ -107,6 +119,9 @@ int main() {
         person(pers, 1000 + i, fn, sn, i == 7 ? "Common Seven" : nullptr, eng,
                contract(t, 400 + i, 2029, 1, i == 3 ? 1 : 0), i >= 270);
         (i < 200 ? squad1 : squad18).push_back(i < 220 ? (void *)o : nullptr);
+        if (i == 10) injure(o, 50, 14, 21);   // back 2028-03-11/12: still out on 2028-03-01
+        if (i == 11) injure(o, 10, 5, 7);     // healed long ago
+        if (i == 12) put<int16_t>(o, 0x254, 6400);
         keep.push_back(pl);
     }
     // A player-coach: person sub-object at 0x370.

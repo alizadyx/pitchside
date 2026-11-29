@@ -165,6 +165,8 @@ Patches can move data around in memory. If a scan finds very few players, or val
   every list keep the team their contract names; with scans older than 0.4.1 the first team is
   estimated as the best 30 and youth teams go by age.
 - A club's league is the league of its highest-reputation team.
+- **Condition, sharpness and injuries** come from the native reader only (not the BepInEx fallback), and are
+  as of the last scan. Morale isn't read yet.
 - **Tactics advice comes from attributes only.** It doesn't know your opponents, your players' morale or
   how they've been playing, so treat it as a starting point and adjust in-game.
 - Out of Possession roles are scored on their key attributes only (FM's role cards list up to eight and

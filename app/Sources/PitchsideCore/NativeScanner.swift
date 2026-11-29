@@ -28,6 +28,8 @@ public final class NativeScanner {
         var name: String?, surname: String?, nation: String?, club: String?, division: String?, dob: String?, expires: String?, foot: String?
         var ca = 0, pa = 0, height = 0, job = 0, female = false, curRep = 0, worldRep = 0, statusFlags = 0, teamRep = 0, teamAge = 0
         var ownerClub: String?
+        var condRaw: Int?, shpRaw: Int?, jadRaw: Int?, injHolder: UInt64 = 0, injCount = 0
+        var injBack: String?, injEarliest: String?
         var value: Int64 = -1, asking: Int64 = -1, wage: Int64 = -1
         var person: UInt64 = 0, objStart: UInt64 = 0, teamAddr: UInt64 = 0
         var attrs: [UInt8]?, hidden: [UInt8]?, personality: [UInt8]?, positions: [UInt8]?, staffAttrs: [UInt8]?
@@ -72,6 +74,7 @@ public final class NativeScanner {
         let personSpan = ([pe.firstName, pe.secondName, pe.commonName, pe.nation, pe.dob, pe.contract, pe.club, pe.gender, cfg.objUid]
                           + pe.personality.map(\.1)).max()! + 16
         let playerSpan = [p.ca, p.pa, p.currentRep, p.worldRep, p.height, p.positions + p.positionKeys.count, p.value, p.askingPrice,
+                          p.condition, p.sharpness, p.jadedness, p.injuries + 6,
                           p.attributes + (p.attributeMap.map(\.1) + p.hiddenMap.map(\.1)).max()!].max()! + 16
         let staffSpan = [s.ca, s.pa, s.currentRep, s.worldRep, s.attributes + (s.attributeMap.map(\.1).max() ?? 0)].max()! + 16
 
@@ -194,6 +197,10 @@ public final class NativeScanner {
         if let d = signedVotes.filter({ $0.value >= 2 }).keys.max() { gameDate = FMDate.iso(d) }
         if gameDate == nil, let top = dateVotes.max(by: { $0.value < $1.value }), top.value >= 3 { gameDate = FMDate.iso(top.key) }
 
+        // Injuries still running on the game date.
+        progress?(0.88, "Reading injuries…")
+        let injured = try readInjuries(kept.filter(\.isPlayer), gameDate: gameDate)
+
         // Your club's next fixture: its top senior team's schedule.
         var nextMatch: String?
         if let myClub, !myClub.isEmpty {
@@ -218,10 +225,12 @@ public final class NativeScanner {
                               offsetsVerified: cfg.verified, plugin: version, scanMs: ms,
                               playerAttrKeys: p.attributeMap.map(\.0), hiddenKeys: p.hiddenMap.map(\.0),
                               personalityKeys: pe.personality.map(\.0), positionKeys: p.positionKeys,
-                              staffAttrKeys: s.attributeMap.map(\.0), warnings: warnings, nextMatch: nextMatch)
+                              staffAttrKeys: s.attributeMap.map(\.0), warnings: warnings, nextMatch: nextMatch,
+                              fitness: p.condition > 0 ? true : nil)
         let export = ExportFile(meta: meta, players: kept.filter(\.isPlayer).map(person), staff: kept.filter { !$0.isPlayer }.map(person))
-        let diag = diagnostics(census: census, players: pCount, staff: sCount, skippedGender: skippedGender, rejected: rejected,
+        var diag = diagnostics(census: census, players: pCount, staff: sCount, skippedGender: skippedGender, rejected: rejected,
                                ms: ms, squads: squadSummary, rejects: rejects)
+        diag += fitnessSample(kept.filter { $0.isPlayer && $0.club != nil && $0.club == myClub }, injured: injured)
         progress?(1, "Scan finished")
         return Result(export: export, diagnostics: diag, players: pCount, staff: sCount)
     }
@@ -244,6 +253,10 @@ public final class NativeScanner {
         r.value = money(u32(b, p.value))
         r.asking = money(u32(b, p.askingPrice))
         r.curRep = u16(b, p.currentRep); r.worldRep = u16(b, p.worldRep)
+        if p.condition > 0 { r.condRaw = i16(b, p.condition) }
+        if p.sharpness > 0 { r.shpRaw = i16(b, p.sharpness) }
+        if p.jadedness > 0 { r.jadRaw = i16(b, p.jadedness) }
+        if p.injuries > 0 { r.injHolder = ptr(u64(b, p.injuries)) }
         if let lf = p.attributeMap.first(where: { $0.0 == "LeftFoot" }), let rf = p.attributeMap.first(where: { $0.0 == "RightFoot" }) {
             let l = Int(scaled(b[safe: p.attributes + lf.1], p.attributeScale)), rr = Int(scaled(b[safe: p.attributes + rf.1], p.attributeScale))
             r.foot = l >= 14 && rr >= 14 ? "B" : rr >= l ? "R" : "L"
@@ -274,6 +287,57 @@ public final class NativeScanner {
         70: "President", 86: "Loan Manager", 88: "Technical Director", 144: "Caretaker Manager",
     ]
 
+    /// Injury lists: holder -> std::vector of injury pointers -> start date and min/max days out.
+    /// Keeps, per player, the injury that runs latest past the game date. Returns how many are injured.
+    func readInjuries(_ players: [Rec], gameDate: String?) throws -> Int {
+        let p = cfg.player
+        guard p.injuries > 0, let today = gameDate else { return 0 }
+        let withHolder = players.filter { $0.injHolder != 0 }
+        let holders = try mem.gather(withHolder.map { ($0.injHolder, 16) })
+        var lists: [(r: Rec, begin: UInt64, len: Int)] = []
+        for (i, r) in withHolder.enumerated() {
+            guard let b = holders[i] else { continue }
+            let s = ptr(u64(b, 0)), e = ptr(u64(b, 8))
+            if s != 0, e > s, (e - s) % 8 == 0, e - s <= 8 * 64 { lists.append((r, s, Int(e - s))) }
+        }
+        let arrays = try mem.gather(lists.map { ($0.begin, $0.len) })
+        var items: [(r: Rec, addr: UInt64)] = []
+        for (i, l) in lists.enumerated() {
+            guard let b = arrays[i] else { continue }
+            for off in stride(from: 0, to: b.count - 7, by: 8) {
+                let q = ptr(u64(b, off))
+                if q != 0 { items.append((l.r, q)); l.r.injCount += 1 }
+            }
+        }
+        let span = max(p.injuryStart + 4, p.injuryMaxDays + 2, p.injuryMinDays + 2)
+        let recs = try mem.gather(items.map { ($0.addr, span) })
+        var injured = Set<ObjectIdentifier>()
+        for (i, it) in items.enumerated() {
+            guard let b = recs[i] else { continue }
+            let maxDays = u16(b, p.injuryMaxDays), minDays = u16(b, p.injuryMinDays)
+            guard (1...1000).contains(maxDays), minDays <= maxDays,
+                  let back = FMDate.adding(u32(b, p.injuryStart), days: maxDays), back > today else { continue }
+            if it.r.injBack == nil || back > it.r.injBack! {
+                it.r.injBack = back
+                it.r.injEarliest = FMDate.adding(u32(b, p.injuryStart), days: minDays)
+            }
+            injured.insert(ObjectIdentifier(it.r))
+        }
+        return injured.count
+    }
+
+    /// Raw fitness values of your own players, to check the offsets against the game.
+    func fitnessSample(_ mine: [Rec], injured: Int) -> String {
+        guard cfg.player.condition > 0 else { return "" }
+        var s = "\nFitness (raw; condition and sharpness are hundredths of a percent) — \(injured) players injured in the database:\n"
+        for r in mine.sorted(by: { ($0.injBack != nil ? 1 : 0, $0.ca) > ($1.injBack != nil ? 1 : 0, $1.ca) }).prefix(30) {
+            s += "  \((r.name ?? "?").padding(toLength: 26, withPad: " ", startingAt: 0)) cond \(r.condRaw.map(String.init) ?? "-")"
+            s += "  shp \(r.shpRaw.map(String.init) ?? "-")  jad \(r.jadRaw.map(String.init) ?? "-")"
+            s += "  injuries listed \(r.injCount)\(r.injBack.map { ", back by \($0)" } ?? "")\n"
+        }
+        return s
+    }
+
     func person(_ r: Rec) -> Person {
         var x = Person(id: r.uid, n: r.name ?? "", ca: r.ca, pa: r.pa)
         x.sn = r.surname; x.dob = r.dob; x.nat = r.nation; x.club = r.club; x.div = r.division
@@ -298,6 +362,10 @@ public final class NativeScanner {
             if f & 0b1001 != 0 { x.lst = true }
             if f & 0b10000 != 0 { x.nfs = true }
             if f & 0b100000 != 0 { x.rel = true }
+            if let c = r.condRaw, (0...10000).contains(c) { x.cond = Int((Double(c) / 100).rounded()) }
+            if let c = r.shpRaw, (0...10000).contains(c) { x.shp = Int((Double(c) / 100).rounded()) }
+            if let j = r.jadRaw, (0...10000).contains(j) { x.jad = j }
+            x.injr = r.injBack; x.inje = r.injEarliest
         } else {
             x.s = r.staffAttrs
             x.job = Self.jobs[r.job] ?? "Staff"
@@ -469,6 +537,7 @@ public final class NativeScanner {
     // MARK: helpers
 
     func u16(_ b: [UInt8], _ o: Int) -> Int { o >= 0 && o + 2 <= b.count ? Int(b[o]) | Int(b[o + 1]) << 8 : 0 }
+    func i16(_ b: [UInt8], _ o: Int) -> Int { Int(Int16(truncatingIfNeeded: u16(b, o))) }
     func u32(_ b: [UInt8], _ o: Int) -> UInt32 {
         guard o >= 0, o + 4 <= b.count else { return 0 }
         return UInt32(b[o]) | UInt32(b[o + 1]) << 8 | UInt32(b[o + 2]) << 16 | UInt32(b[o + 3]) << 24
@@ -493,6 +562,17 @@ public enum FMDate {
     public static func year(_ raw: UInt32) -> Int {
         let y = Int(raw >> 16), d = Int(raw & 0x1FF)
         return (1900...2100).contains(y) && (1...366).contains(d) ? y : 0
+    }
+
+    /// The date `days` after an FM date, as yyyy-MM-dd.
+    public static func adding(_ raw: UInt32, days: Int) -> String? {
+        guard let start = iso(raw) else { return nil }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = cal.timeZone; f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: start), let e = cal.date(byAdding: .day, value: days, to: d) else { return nil }
+        return f.string(from: e)
     }
 
     public static func iso(_ raw: UInt32) -> String? {

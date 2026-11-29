@@ -146,6 +146,7 @@ struct RotationLoadList: View {
                         }
                         .buttonStyle(.plain)
                         Text(l.row.positions).foregroundStyle(.secondary).lineLimit(1)
+                        FitnessMini(person: l.row.person, today: store.meta?.gameDate)
                         StartDots(inXIs: l.inXIs, matches: matches)
                         Text(l.unavailable ? "out" : "\(l.starts)").monospacedDigit()
                             .foregroundStyle(l.overCap ? Theme.warn : Color.secondary)
@@ -189,6 +190,24 @@ struct StartDots: View {
                     .frame(width: 9, height: 9)
                     .help("XI \(k + 1)")
             }
+        }
+    }
+}
+
+/// Condition, or "injured", in a few characters; empty when the scan has no fitness values.
+struct FitnessMini: View {
+    let person: Person
+    let today: String?
+
+    var body: some View {
+        if let d = Fitness.daysOut(person, today: today) {
+            Text("injured").foregroundStyle(Theme.bad)
+                .help("Out about \(d) days, so he's left out of every XI automatically")
+        } else if let c = person.cond {
+            Text("\(c)%").monospacedDigit().foregroundStyle(FitnessColor.color(Fitness.conditionLevel(c)))
+                .help("Condition at the last scan")
+        } else {
+            Text("")
         }
     }
 }

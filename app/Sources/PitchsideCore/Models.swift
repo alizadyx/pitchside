@@ -16,6 +16,7 @@ public struct ExportMeta: Codable, Sendable {
     public var staffAttrKeys: [String]
     public var warnings: [String]?
     public var nextMatch: String? = nil     // your club's next fixture (native reader only)
+    public var fitness: Bool? = nil         // condition, sharpness and injuries were read (native reader only)
 }
 
 /// One person as exported. Short JSON keys keep a 500k-player file manageable.
@@ -50,6 +51,11 @@ public struct Person: Codable, Sendable, Hashable, Identifiable {
     public var lst: Bool?
     public var nfs: Bool?
     public var rel: Bool?
+    public var cond: Int?       // condition, % (native reader)
+    public var shp: Int?        // match sharpness, %
+    public var jad: Int?        // jadedness, FM's raw value
+    public var injr: String?    // injured: expected back by (latest estimate)
+    public var inje: String?    // injured: earliest return
     // staff
     public var s: [UInt8]?
     public var job: String?

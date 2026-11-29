@@ -451,6 +451,7 @@ struct PlayerDetail: View {
             VStack(alignment: .leading, spacing: 12) {
                 header(p)
                 abilityTiles(p)
+                if p.cond != nil || p.injr != nil { fitnessCard(p) }
                 if let a = store.interest(for: row) { interestCard(a) }
                 if let meta { insightsCard(meta) }
                 if let meta { positionsAndRoles(p, meta) }
@@ -520,6 +521,36 @@ struct PlayerDetail: View {
     private func devColor(_ d: DevelopmentOutlook) -> Color {
         d.realisation >= 0.75 ? Theme.good : d.realisation >= 0.55 ? Theme.fair
             : d.realisation >= 0.4 ? Theme.warn : Theme.bad
+    }
+
+    /// Condition, sharpness and any injury, from the last scan.
+    private func fitnessCard(_ p: Person) -> some View {
+        let out = Fitness.daysOut(p, today: store.meta?.gameDate)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 14) {
+                fitnessValue("Condition", p.cond, p.cond.map(Fitness.conditionLevel))
+                fitnessValue("Sharpness", p.shp, p.shp.map(Fitness.sharpnessLevel))
+                Spacer(minLength: 0)
+            }
+            if let out {
+                let back = p.injr.map(DateText.dayMonth) ?? "?"
+                let from = p.inje.flatMap { $0 != p.injr ? DateText.dayMonth($0) : nil }
+                Text("Injured, out about \(out) days. Back " + (from.map { "between \($0) and \(back)" } ?? "by \(back)") + ".")
+                    .font(.callout.weight(.medium)).foregroundStyle(Theme.bad)
+            }
+            Text("As of the last scan. Scan again after matches for fresh values.")
+                .font(.caption2).foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fmCard()
+    }
+
+    private func fitnessValue(_ title: String, _ v: Int?, _ level: Fitness.Level?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(v.map { "\($0)%" } ?? "—").font(.title3.weight(.semibold)).monospacedDigit()
+                .foregroundStyle(level.map(FitnessColor.color) ?? Color.secondary)
+        }
     }
 
     private func interestCard(_ a: InterestAssessment) -> some View {

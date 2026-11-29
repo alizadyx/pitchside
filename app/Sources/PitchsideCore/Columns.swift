@@ -55,11 +55,18 @@ public enum StatColumns {
         General(key: "redFlags", title: "Red flags"),
         General(key: "nation", title: "Nationality"),
         General(key: "division", title: "Division"),
+        General(key: "condition", title: "Condition"),
+        General(key: "sharpness", title: "Sharpness"),
+        General(key: "jadedness", title: "Jadedness"),
+        General(key: "injury", title: "Injury"),
     ]
 
     /// Columns grouped for the column menu. Hidden and personality groups only when the scan has them.
     public static func catalog(meta: ExportMeta?, includeHidden: Bool) -> [(String, [StatColumn])] {
-        var out: [(String, [StatColumn])] = [("General", general.map { StatColumn(.general, $0.key) })]
+        let fitness = meta?.fitness == true
+        var out: [(String, [StatColumn])] = [("General", general.filter { !Fitness.columnKeys.contains($0.key) }
+                                                .map { StatColumn(.general, $0.key) })]
+        if fitness { out.append(("Fitness", ["condition", "sharpness", "jadedness", "injury"].map { StatColumn(.general, $0) })) }
         let attrs = Set(meta?.playerAttrKeys ?? [])
         func group(_ name: String, _ keys: [String]) {
             let present = keys.filter { attrs.isEmpty || attrs.contains($0) }
@@ -96,7 +103,7 @@ public enum StatColumns {
 
     public static let defaults: [String: [String]] = [
         "players": ["gen.value"],
-        "squad": ["gen.wage"],
+        "squad": ["gen.condition", "gen.sharpness", "gen.injury", "gen.wage"],
         "signings": ["gen.contract"],
         "growth": ["gen.value"],
     ]
@@ -148,6 +155,10 @@ public struct StatReader: Sendable {
             case "wrep": return p.wrep.map(Double.init)
             case "likelyPeak": return Development.outlook(r, meta: meta).map { Double($0.likelyPeak) }
             case "redFlags": return Double(Flags.of(p, meta: meta).filter { !$0.good }.count)
+            case "condition": return p.cond.map(Double.init)
+            case "sharpness": return p.shp.map(Double.init)
+            case "jadedness": return p.jad.map(Double.init)
+            case "injury": return Fitness.daysOut(p, today: meta.gameDate).map(Double.init)
             default: return nil
             }
         }

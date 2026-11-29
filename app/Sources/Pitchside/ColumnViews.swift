@@ -93,9 +93,36 @@ struct StatCell: View {
             Text(p.ht.map { $0 > 0 ? "\($0) cm" : "—" } ?? "—").monospacedDigit()
         case "nation", "division":
             Text(StatReader.text(column, row).flatMap { $0.isEmpty ? nil : $0 } ?? "—").lineLimit(1)
+        case "condition":
+            percent(p.cond, p.cond.map(Fitness.conditionLevel))
+                .help("Condition (FM's heart). Below about 80% the injury risk rises.")
+        case "sharpness":
+            percent(p.shp, p.shp.map(Fitness.sharpnessLevel))
+                .help("Match sharpness. Under about 70% he's rusty and needs minutes.")
+        case "jadedness":
+            Text(p.jad.map { "\($0)" } ?? "—").monospacedDigit().foregroundStyle(.secondary)
+                .help("FM's raw jadedness value (higher = more in need of a rest). The scale is still being checked against the game.")
+        case "injury":
+            if let d = Fitness.daysOut(p, today: store.meta?.gameDate) {
+                Text("Out \(d)d").monospacedDigit().foregroundStyle(Theme.bad)
+                    .help(injuryHelp(p))
+            } else {
+                Text("—").foregroundStyle(.tertiary)
+            }
         default:
             Text(store.statValue(column, row).map { "\(Int($0))" } ?? "—").monospacedDigit()
         }
+    }
+
+    private func percent(_ v: Int?, _ level: Fitness.Level?) -> some View {
+        Text(v.map { "\($0)%" } ?? "—").monospacedDigit()
+            .foregroundStyle(level.map(FitnessColor.color) ?? Color.secondary)
+    }
+
+    private func injuryHelp(_ p: Person) -> String {
+        let back = p.injr.map(DateText.dayMonth) ?? "?"
+        if let e = p.inje, e != p.injr { return "Injured. Expected back between \(DateText.dayMonth(e)) and \(back)." }
+        return "Injured. Expected back by \(back)."
     }
 
     private func money(_ gbp: Int?) -> some View {
@@ -119,6 +146,7 @@ extension StatColumn {
             case "division": content = 140
             case "value", "ask", "wage", "pricePerCA": content = 64
             case "contract", "height": content = 62
+            case "injury": content = 58
             default: content = 44
             }
         }
@@ -222,5 +250,16 @@ extension View {
                 layout.wrappedValue = TableColumnCustomization<Row>()
                 ColumnLayouts.save(layout.wrappedValue, table)
             }
+    }
+}
+
+enum FitnessColor {
+    static func color(_ l: Fitness.Level) -> Color {
+        switch l {
+        case .good: Theme.good
+        case .fair: Theme.fair
+        case .warn: Theme.warn
+        case .bad: Theme.bad
+        }
     }
 }

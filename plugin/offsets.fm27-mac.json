@@ -58,6 +58,13 @@
     "AttributeScale": "0x5",
     "Value": "0x22C",
     "AskingPrice": "0x230",
+    "Condition": "0x254",
+    "Sharpness": "0x250",
+    "Jadedness": "0x252",
+    "Injuries": "0xF0",
+    "InjuryStart": "0x20",
+    "InjuryMaxDays": "0x28",
+    "InjuryMinDays": "0x2A",
     "AttributeMap": {
       "Crossing": "0x0",
       "Dribbling": "0x1",

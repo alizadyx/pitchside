@@ -348,6 +348,27 @@ public final class NativeScanner {
     func readMatchStats(_ objs: [UInt64], players: [Rec]) throws -> (records: Int, summary: String) {
         guard !objs.isEmpty else { return (0, "no \(cfg.matchStats.type) objects in memory") }
         let m = cfg.matchStats
+        // Which field of a person holds the number the records point at? Look for the offset whose values
+        // are the records' person numbers (Windows keeps it at person+0x8; the Mac build doesn't).
+        // First place the block by the rating and shirt number alone, to know where the person number is.
+        let shifts0 = Array(stride(from: -0x10, through: 0x40, by: 4))
+        let peek = try mem.gather(objs.prefix(2000).map { ($0, 0x100 + 0x40) }).compactMap { $0 }
+        let pre = shifts0.max { a, b in
+            func ok(_ sh: Int) -> Int {
+                peek.filter { m.personIndex + sh >= 0 && u32($0, m.personIndex + sh) != 0 && (100...1000).contains(i16($0, m.rating + sh))
+                    && (0...99).contains(Int($0[safe: m.shirt + sh])) }.count
+            }
+            let x = ok(a), y = ok(b)
+            return x != y ? x < y : abs(a) > abs(b)
+        } ?? 0
+        let idxRaw = try mem.gather(objs.map { ($0 + UInt64(m.personIndex + pre), 4) })
+        let wanted = Set(idxRaw.compactMap { $0.map { u32($0, 0) } }.filter { $0 != 0 && $0 != .max })
+        var indexNote = "person index at person+0x\(String(m.personDbIndex, radix: 16)) (configured)"
+        if let rel = try findPersonIndex(wanted, players: players) {
+            let vals = try mem.gather(players.map { (UInt64(Int64($0.person) + Int64(rel)), 4) })
+            for (r, v) in zip(players, vals) { r.dbIndex = v.map { u32($0, 0) } ?? 0 }
+            indexNote = "person index found at person\(rel >= 0 ? "+" : "-")0x\(String(abs(rel), radix: 16))"
+        }
         var byIndex: [UInt32: Rec] = [:]
         for r in players where r.dbIndex != 0 { byIndex[r.dbIndex] = r }
         let shifts = Array(stride(from: -0x10, through: 0x40, by: 4))
@@ -368,7 +389,7 @@ public final class NativeScanner {
         }
         let rate = sample.isEmpty ? 0 : Double(best.hits) / Double(sample.count)
         guard best.hits > 0, rate >= 0.2 else {
-            return (0, "\(objs.count) records, but none matched the expected layout (best shift \(best.shift), \(best.hits) of \(sample.count)); stats skipped"
+            return (0, "\(indexNote); \(objs.count) records, but none matched the expected layout (best shift \(best.shift), \(best.hits) of \(sample.count)); stats skipped"
                 + (try layoutProbe(objs, players: players)))
         }
         let sh = best.shift
@@ -395,8 +416,33 @@ public final class NativeScanner {
             }
         }
         let withApps = players.filter { $0.apps > 0 }.count
-        return (used, "\(objs.count) records, layout shift \(sh >= 0 ? "+" : "")\(sh) (\(best.hits) of \(sample.count) sampled matched), "
+        return (used, "\(indexNote); \(objs.count) records, layout shift \(sh >= 0 ? "+" : "")\(sh) (\(best.hits) of \(sample.count) sampled matched), "
             + "\(used) used, \(dupes) duplicates skipped, \(withApps) players with matches")
+    }
+
+    /// The offset (from the person sub-object) where most players hold one of the records' person numbers.
+    /// Reads 0x600 bytes of each player object in slices and stops once one offset clearly wins.
+    func findPersonIndex(_ wanted: Set<UInt32>, players: [Rec]) throws -> Int? {
+        guard wanted.count >= 20 else { return nil }
+        var counts: [Int: Int] = [:]
+        let span = 0x600
+        var start = 0
+        while start < players.count {
+            let slice = Array(players[start..<min(start + 20_000, players.count)])
+            start += slice.count
+            for (r, b) in zip(slice, try mem.gather(slice.map { ($0.objStart, span) })) {
+                guard let b else { continue }
+                let sub = Int(r.person - r.objStart)
+                for off in stride(from: 0, to: b.count - 3, by: 4) where wanted.contains(u32(b, off)) {
+                    counts[off - sub, default: 0] += 1
+                }
+            }
+            let ranked = counts.sorted { $0.value > $1.value }
+            if let top = ranked.first, top.value >= 50, top.value >= 5 * (ranked.dropFirst().first?.value ?? 0) { return top.key }
+        }
+        let ranked = counts.sorted { $0.value > $1.value }
+        guard let top = ranked.first, top.value >= 10, top.value >= 3 * (ranked.dropFirst().first?.value ?? 0) else { return nil }
+        return top.key
     }
 
     /// When the layout doesn't match: which offsets of a record hold something that points at a player

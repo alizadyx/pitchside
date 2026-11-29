@@ -77,7 +77,7 @@ static void person(uint8_t *p, uint32_t uid, const char *first, const char *seco
     put<uint32_t>(p, 0x58, fmdate(2001, 100));
     put(p, 0x78, con);
     put<uint32_t>(p, 0x11C, uid);
-    put<uint32_t>(p, 0x8, uid + 50000);              // database index (match records point at it)
+    put<uint32_t>(p, 0xE0, uid + 50000);             // database index (match records point at it; not at +0x8 as on Windows)
     put<uint8_t>(p, 0x129, female ? 0x10 : 0);
 }
 
@@ -145,7 +145,7 @@ int main() {
     }
     // Match records: players 1000..1014 played 3 matches; one record exists twice (a copy).
     std::vector<GAME_MATCH_PLAYER_STATS *> stats;
-    for (int i = 0; i < 15; i++) for (int k = 0; k < 3; k++) {
+    for (int i = 0; i < 25; i++) for (int k = 0; k < 3; k++) {
         auto *m = new GAME_MATCH_PLAYER_STATS(); uint8_t *o = (uint8_t *)m; const int sh = 8;
         put<uint32_t>(o, 0x18 + sh, 1000 + i + 50000);
         put<float>(o, 0x1C + sh, 0.25f); put<float>(o, 0x24 + sh, 0.1f); put<float>(o, 0x68 + sh, 10500.0f + k);

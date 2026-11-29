@@ -112,7 +112,7 @@ struct PerformanceView: View {
         case .lastSeason:
             let y = store.saveStats?.lastSeasonYear.map { String(format: "%d/%02d", $0, ($0 + 1) % 100) } ?? ""
             return "League, cup and continental matches in \(y), at any club, from the \(save)."
-        case .career: return "League, cup and continental matches over each player's whole career, from the \(save)."
+        case .career: return "League, cup and continental matches since your save began (FM keeps no stats from before it), from the \(save)."
         case .memory: return "Matches FM holds in memory for \(store.myClub), as of the last scan: only those played since the save was loaded."
         }
     }

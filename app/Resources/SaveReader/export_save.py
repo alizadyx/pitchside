@@ -50,6 +50,14 @@ def main():
     s = fmsave.open(path)
     info = s.info
 
+    # Stats are keyed by fmsave's own player uid; Pitchside (and the game's memory) use the person's
+    # unique id, which fmsave reads separately. Map one to the other.
+    progress(0.05, "Reading players…")
+    uid_map = {p.uid: p.unique_id for p in s.players() if p.unique_id is not None}
+
+    def pid_of(uid):
+        return uid_map.get(uid)
+
     # Career: one line per player, season and club for competitive club football, plus friendlies
     # and internationals kept apart.
     progress(0.1, "Reading career history…")
@@ -62,7 +70,10 @@ def main():
             continue
         group = "club" if kind in COMPETITIVE else ("intl" if kind == "international" else "friendly")
         key = (h.season_year, h.club_name or "", group)
-        rows = career.setdefault(h.player_uid, {})
+        pid = pid_of(h.player_uid)
+        if pid is None:
+            continue
+        rows = career.setdefault(pid, {})
         rows[key] = merge(rows[key], line(h)) if key in rows else line(h)
 
     progress(0.7, "Reading this season…")
@@ -70,19 +81,25 @@ def main():
     for h in s.player_season_stats():
         if h.kind.value != "overall" or not (h.starts or h.substitute_appearances):
             continue
-        current[h.player_uid] = [h.club_name or ""] + line(h)
+        pid = pid_of(h.player_uid)
+        if pid is not None:
+            current[pid] = [h.club_name or ""] + line(h)
 
     progress(0.85, "Reading recent matches…")
     matches = {}
     for m in s.player_match_stats():
         if not m.has_stats or m.minutes is None:
             continue
-        matches.setdefault(m.player_uid, []).append(
+        pid = pid_of(m.player_uid)
+        if pid is None:
+            continue
+        matches.setdefault(pid, []).append(
             [m.date.isoformat() if m.date else None, m.opponent_club_name or "", m.minutes or 0, m.goals or 0,
              m.assists or 0, r2(m.rating) or 0, m.passes_attempted or 0, m.passes_completed or 0])
 
     out = {
-        "version": 1,
+        "version": 2,
+        "idKind": "unique_id",
         "file": info.file_name,
         "build": info.build,
         "gameDate": info.game_date.isoformat() if info.game_date else None,

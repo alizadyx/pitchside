@@ -138,7 +138,7 @@ final class NativeScannerTests: XCTestCase {
 
     func testSaveStatsLoad() throws {
         let json = """
-        {"file":"Test.fm","build":"27","gameDate":"2029-07-01","exportedAt":"x",
+        {"version":2,"file":"Test.fm","build":"27","gameDate":"2029-07-01","exportedAt":"x",
          "career":{"7":[[2027,"Horsham","club",30,4,2800,5,2,3.5,1.2,34,6.9,1,40,15,900,800,30,20,10,300.5,3,0,0],
                         [2028,"Horsham","club",20,0,1800,2,1,1.0,0.5,20,7.1,0,10,4,500,450,10,5,5,200.0,1,0,0],
                         [2028,"Dartford","club",5,1,450,1,0,0.4,0.1,6,6.5,0,3,1,100,80,2,1,1,50.0,0,0,0],
@@ -158,6 +158,8 @@ final class NativeScannerTests: XCTestCase {
         XCTAssertEqual(s.matches[7]?.first?.opponent, "Aldershot Town")   // newest first
         let p = last.applied(to: Person(id: 7, n: "A", ca: 1, pa: 1))
         XCTAssertEqual(p.apps, 26); XCTAssertEqual(p.gls, 3)
+        XCTAssertEqual(Performance.kmPerMatch(p)!, 250.0 / 26, accuracy: 0.01)
+        XCTAssertThrowsError(try SaveStats.load(Data(#"{"version":1,"career":{}}"#.utf8)))
     }
 
     func testRejectsImplausibleAbility() throws {

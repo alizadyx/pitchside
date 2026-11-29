@@ -11,6 +11,8 @@ public struct SaveStats: Sendable {
         public var tackles = 0, tacklesWon = 0, interceptions = 0
         public var km = 0.0
         public var yellow = 0, red = 0, cleanSheets = 0
+        /// Matches in blocks that record distance (older seasons often have none).
+        public var kmApps = 0
 
         public init() {}
 
@@ -25,6 +27,7 @@ public struct SaveStats: Sendable {
             xg = d(); xa = d(); rated = i(); rating = d(); pom = i(); shots = i(); onTarget = i()
             passes = i(); passesCompleted = i(); tackles = i(); tacklesWon = i(); interceptions = i()
             km = d(); yellow = i(); red = i(); cleanSheets = i()
+            kmApps = km > 0 ? starts + subs : 0
         }
 
         public static func + (a: Line, b: Line) -> Line {
@@ -39,6 +42,7 @@ public struct SaveStats: Sendable {
             o.tackles = a.tackles + b.tackles; o.tacklesWon = a.tacklesWon + b.tacklesWon
             o.interceptions = a.interceptions + b.interceptions; o.km = a.km + b.km
             o.yellow = a.yellow + b.yellow; o.red = a.red + b.red; o.cleanSheets = a.cleanSheets + b.cleanSheets
+            o.kmApps = a.kmApps + b.kmApps
             return o
         }
 
@@ -49,7 +53,8 @@ public struct SaveStats: Sendable {
             x.apps = apps; x.gls = goals; x.ast = assists; x.sht = shots; x.sot = onTarget
             x.pas = passes; x.pcm = passesCompleted
             x.xg = (xg * 100).rounded() / 100; x.xa = (xa * 100).rounded() / 100
-            x.dst = km > 0 ? km : nil
+            // km a match over the matches that record distance, expressed as a total over all matches
+            x.dst = km > 0 && kmApps > 0 ? km / Double(kmApps) * Double(apps) : nil
             x.rat = rated > 0 ? (rating * 100).rounded() / 100 : nil
             return x
         }
@@ -91,6 +96,8 @@ public struct SaveStats: Sendable {
         guard let j = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw CocoaError(.fileReadCorruptFile)
         }
+        // Version 1 keyed players by fmsave's own uid, which isn't the id the game uses: import again.
+        guard ((j["version"] as? NSNumber)?.intValue ?? 1) >= 2 else { throw CocoaError(.fileReadUnsupportedScheme) }
         var career: [UInt32: [Season]] = [:]
         var maxYear: Int?
         for (k, v) in j["career"] as? [String: [[Any]]] ?? [:] {

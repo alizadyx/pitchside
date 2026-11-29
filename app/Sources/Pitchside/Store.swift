@@ -56,6 +56,32 @@ final class Store {
     /// Your first team's next fixture, from the imported save.
     var nextFixture: SaveStats.Fixture? { saveStats?.nextFixture(after: currentGameDate) }
 
+    /// League percentiles, team tables and similar players for last season and this season.
+    var leagueLast: LeagueIndex?
+    var leagueCurrent: LeagueIndex?
+    private var leagueKey = ""
+
+    /// Builds the league indexes when the scan or the imported save changes (players are grouped by
+    /// their current division from the scan).
+    func rebuildLeague() {
+        guard let s = saveStats, !allPlayers.isEmpty, let keys = meta?.positionKeys else { return }
+        let key = "\(allPlayers.count)-\(meta?.scannedAt ?? "")-\(s.exportedAt ?? "")"
+        guard key != leagueKey else { return }
+        leagueKey = key
+        let rows = allPlayers
+        Task.detached(priority: .utility) {
+            let last = LeagueIndex(rows: rows, stats: s, season: .last, positionKeys: keys)
+            let current = LeagueIndex(rows: rows, stats: s, season: .current, positionKeys: keys)
+            _ = last.output(0)            // warm the output scores off the main thread
+            await MainActor.run {
+                self.leagueLast = last
+                self.leagueCurrent = current
+                ScoutContext.lastSeason = last
+                self.refilter()
+            }
+        }
+    }
+
     /// When the export was last written (the last scan).
     var lastScanDate: Date? { exportStamp }
     var nativeScanning = false
@@ -454,6 +480,7 @@ final class Store {
                 self.refilter()
                 self.refilterStaff()
                 self.refreshSquad()
+                self.rebuildLeague()
             }
         }
     }

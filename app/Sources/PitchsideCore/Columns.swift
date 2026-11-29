@@ -67,14 +67,24 @@ public enum StatColumns {
         General(key: "avgRating", title: "Av rating"),
         General(key: "passPct", title: "Pass %"),
         General(key: "kmPerMatch", title: "Km/match"),
+        General(key: "lsMinutes", title: "LS minutes"),
+        General(key: "lsGoals90", title: "LS goals/90"),
+        General(key: "lsXgi90", title: "LS xG+xA/90"),
+        General(key: "lsTackles90", title: "LS tackles won/90"),
+        General(key: "lsRating", title: "LS av rating"),
+        General(key: "lsOutput", title: "LS output %ile"),
     ]
 
     /// Columns grouped for the column menu. Hidden and personality groups only when the scan has them.
     public static func catalog(meta: ExportMeta?, includeHidden: Bool) -> [(String, [StatColumn])] {
         let fitness = meta?.fitness == true
-        var out: [(String, [StatColumn])] = [("General", general.filter { !Fitness.columnKeys.contains($0.key) && !Performance.columnKeys.contains($0.key) }
+        var out: [(String, [StatColumn])] = [("General", general.filter { !Fitness.columnKeys.contains($0.key) && !Performance.columnKeys.contains($0.key) && !$0.key.hasPrefix("ls") }
                                                 .map { StatColumn(.general, $0.key) })]
         if fitness { out.append(("Fitness", ["condition", "sharpness", "jadedness", "injury"].map { StatColumn(.general, $0) })) }
+        if ScoutContext.lastSeason != nil {
+            out.append(("Last season (save)", ["lsOutput", "lsMinutes", "lsRating", "lsGoals90", "lsXgi90", "lsTackles90"]
+                .map { StatColumn(.general, $0) }))
+        }
         if (meta?.matchStats ?? 0) > 0 {
             out.append(("Match stats", ["apps", "goals", "assists", "xg", "xa", "avgRating", "passPct", "kmPerMatch"]
                 .map { StatColumn(.general, $0) }))
@@ -179,6 +189,17 @@ public struct StatReader: Sendable {
             case "avgRating": return p.rat
             case "passPct": return Performance.passPct(p)
             case "kmPerMatch": return Performance.kmPerMatch(p)
+            case "lsMinutes", "lsGoals90", "lsXgi90", "lsTackles90", "lsRating", "lsOutput":
+                guard let idx = ScoutContext.lastSeason, let e = idx.byUid[r.id] else { return nil }
+                let l = e.line
+                switch c.key {
+                case "lsMinutes": return Double(l.minutes)
+                case "lsGoals90": return l.per90(Double(l.goals))
+                case "lsXgi90": return l.per90(l.xgi)
+                case "lsTackles90": return l.per90(Double(l.tacklesWon))
+                case "lsRating": return l.rated > 0 ? l.rating : nil
+                default: return idx.output(r.id)
+                }
             default: return nil
             }
         }

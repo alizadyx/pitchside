@@ -130,7 +130,7 @@ extension Store {
     func loadSaveStats() {
         Task.detached(priority: .utility) {
             guard let data = try? Data(contentsOf: SaveStats.url), let s = try? SaveStats.load(data) else { return }
-            await MainActor.run { self.saveStats = s }
+            await MainActor.run { self.saveStats = s; self.rebuildLeague() }
         }
     }
 
@@ -144,6 +144,7 @@ extension Store {
                 }
                 await MainActor.run {
                     self.saveStats = s
+                    self.rebuildLeague()
                     self.saveImport = nil
                     self.saveImportError = nil
                 }

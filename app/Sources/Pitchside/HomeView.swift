@@ -181,16 +181,17 @@ struct HomeView: View {
         }
     }
 
-    private func group(_ title: String, _ items: [(PlayerRow, String, Color)]) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+    private func group(_ title: String, _ tuples: [(PlayerRow, String, Color)]) -> some View {
+        let items = tuples.map { HomeItem(row: $0.0, detail: $0.1, color: $0.2) }
+        return VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            ForEach(items, id: \.0.id) { item in
-                Button { selection = item.0.id } label: {
+            ForEach(items) { item in
+                Button { selection = item.row.id } label: {
                     HStack {
-                        Text(item.0.name).lineLimit(1)
-                        Text(item.0.positions).foregroundStyle(.tertiary).lineLimit(1)
+                        Text(item.row.name).lineLimit(1)
+                        Text(item.row.positions).foregroundStyle(.tertiary).lineLimit(1)
                         Spacer()
-                        Text(item.1).foregroundStyle(item.2).monospacedDigit()
+                        Text(item.detail).foregroundStyle(item.color).monospacedDigit()
                     }
                     .contentShape(Rectangle())
                 }
@@ -283,4 +284,12 @@ struct ResultChip: View {
             .frame(width: 22, height: 22)
             .background(RoundedRectangle(cornerRadius: 5).fill(result == "W" ? Theme.good : result == "L" ? Theme.bad : Color.gray))
     }
+}
+
+/// One player line on Home: who, what, in which colour.
+struct HomeItem: Identifiable {
+    var id: UInt32 { row.id }
+    let row: PlayerRow
+    let detail: String
+    let color: Color
 }

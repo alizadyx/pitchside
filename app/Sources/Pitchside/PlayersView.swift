@@ -312,6 +312,35 @@ struct PlayerFilterPanel: View {
                     }
                 }
 
+                FilterGroup(title: "Last season stats", active: active.contains("stats")) {
+                    if store.leagueLast == nil {
+                        Text("Import your save (Home or Performance) to filter by last season's stats.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("Min minutes")
+                                NumberField(value: $store.filter.minLastMinutes, width: 60, zeroIsAny: true)
+                            }
+                            HStack {
+                                Text("Output")
+                                Slider(value: Binding(get: { Double(store.filter.minOutput) }, set: { store.filter.minOutput = Int($0) }),
+                                       in: 0...95, step: 5)
+                                Text(store.filter.minOutput > 0 ? "≥ \(store.filter.minOutput)" : "any").monospacedDigit().frame(width: 36)
+                            }
+                            .help("Average percentile of his position's stats among players now in his league (900+ minutes). 50 is typical, 75 is top quarter.")
+                            HStack {
+                                Text("Rating")
+                                Slider(value: $store.filter.minLastRating, in: 0...8, step: 0.1)
+                                Text(store.filter.minLastRating > 0 ? String(format: "≥ %.1f", store.filter.minLastRating) : "any")
+                                    .monospacedDigit().frame(width: 44)
+                            }
+                            Text("Tip: combine with a low max CA to find players doing better than their attributes.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
                 FilterGroup(title: "Contract & money (\(store.currency.symbol))", active: active.contains("money")) {
                     VStack(alignment: .leading, spacing: 6) {
                         Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
@@ -453,7 +482,10 @@ struct PlayerDetail: View {
                 abilityTiles(p)
                 if p.cond != nil || p.injr != nil { fitnessCard(p) }
                 if let apps = p.apps, apps > 0 { statsCard(p, apps) }
-                if let save = store.saveStats { CareerCard(uid: p.id, stats: save) }
+                if let save = store.saveStats {
+                    LeagueCard(uid: p.id)
+                    CareerCard(uid: p.id, stats: save)
+                }
                 if let a = store.interest(for: row) { interestCard(a) }
                 if let meta { insightsCard(meta) }
                 if let meta { positionsAndRoles(p, meta) }

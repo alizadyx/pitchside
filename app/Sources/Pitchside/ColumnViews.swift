@@ -93,6 +93,17 @@ struct StatCell: View {
             Text(p.ht.map { $0 > 0 ? "\($0) cm" : "—" } ?? "—").monospacedDigit()
         case "nation", "division":
             Text(StatReader.text(column, row).flatMap { $0.isEmpty ? nil : $0 } ?? "—").lineLimit(1)
+        case "lsMinutes", "lsGoals90", "lsXgi90", "lsTackles90":
+            let v = store.statValue(column, row)
+            Text(v.map { column.key == "lsMinutes" ? "\(Int($0))" : String(format: column.key == "lsTackles90" ? "%.1f" : "%.2f", $0) } ?? "—")
+                .monospacedDigit().foregroundStyle(v == nil ? Color.secondary : Theme.ink)
+        case "lsRating":
+            RatingText(rating: store.statValue(column, row) ?? 0)
+        case "lsOutput":
+            if let o = store.statValue(column, row) {
+                Text("\(Int(o.rounded()))").monospacedDigit().fontWeight(.semibold).foregroundStyle(PercentileColor.color(o))
+                    .help("Last season's output: average percentile of his position's stats in his league. 50 is typical.")
+            } else { Text("—").foregroundStyle(.tertiary) }
         case "condition":
             percent(p.cond, p.cond.map(Fitness.conditionLevel))
                 .help("Condition (FM's heart). Below about 80% the injury risk rises.")

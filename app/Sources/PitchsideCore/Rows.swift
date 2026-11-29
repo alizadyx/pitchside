@@ -185,6 +185,10 @@ public struct PlayerFilter: Codable, Sendable, Equatable {
     public var rules: [AttributeRule] = []
     /// With a role chosen, also list players who aren't natural in any of its positions.
     public var roleAnyPosition = false
+    /// Last season, from the imported save (0 = any).
+    public var minLastMinutes = 0
+    public var minOutput = 0              // output percentile in his league and position
+    public var minLastRating = 0.0
     public init() {}
 
     /// Tolerates searches saved by older versions that lack newer fields.
@@ -204,6 +208,8 @@ public struct PlayerFilter: Codable, Sendable, Equatable {
         onlyNew = v(.onlyNew, base.onlyNew); freeAgentsOnly = v(.freeAgentsOnly, base.freeAgentsOnly)
         gender = v(.gender, base.gender); rules = v(.rules, base.rules)
         roleAnyPosition = v(.roleAnyPosition, base.roleAnyPosition)
+        minLastMinutes = v(.minLastMinutes, base.minLastMinutes); minOutput = v(.minOutput, base.minOutput)
+        minLastRating = v(.minLastRating, base.minLastRating)
     }
 }
 
@@ -275,6 +281,7 @@ public enum Filtering {
         let maxValueGbp = f.maxValue > 0 ? Double(f.maxValue) * gbpPerUnit : 0
         let maxWageGbp = f.maxWage > 0 ? Double(f.maxWage) * gbpPerUnit : 0
         let expiry = f.expiringBy > 0 ? "\(f.expiringBy)-12-31" : ""
+        let lastSeason = f.minLastMinutes > 0 || f.minOutput > 0 || f.minLastRating > 0 ? ScoutContext.lastSeason : nil
 
         return rows.filter { r in
             let p = r.person
@@ -301,6 +308,12 @@ public enum Filtering {
             if f.minGrowth > 0 && (r.growth == PlayerRow.noGrowth || r.growth < f.minGrowth) { return false }
             if f.onlyNew && !r.isNew { return false }
             if f.freeAgentsOnly && !(p.club ?? "").isEmpty { return false }
+            if let idx = lastSeason {
+                guard let e = idx.byUid[r.id] else { return false }
+                if e.line.minutes < f.minLastMinutes { return false }
+                if f.minLastRating > 0 && (e.line.rated == 0 || e.line.rating < f.minLastRating) { return false }
+                if f.minOutput > 0 { guard let o = idx.output(r.id), o >= Double(f.minOutput) else { return false } }
+            }
             for rule in f.rules {
                 // A known attribute with no data for this player fails the rule.
                 let v: Int

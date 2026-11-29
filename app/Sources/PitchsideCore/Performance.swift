@@ -61,7 +61,7 @@ public enum Performance {
     /// The Performance screen's views, each with its own columns and notes.
     public enum Tab: String, CaseIterable, Identifiable, Sendable {
         case overview = "Overview", attacking = "Attacking", creating = "Creating", defending = "Defending",
-             goalkeeping = "Goalkeeping"
+             goalkeeping = "Goalkeeping", league = "vs League"
         public var id: String { rawValue }
     }
 
@@ -145,6 +145,8 @@ public enum Performance {
             for e in entries where e.line.mistakes >= 2 {
                 note(e, "\(e.line.mistakes) mistakes leading to goals", .bad)
             }
+        case .league:
+            break
         case .goalkeeping:
             let keepers = entries.filter { $0.row.isGoalkeeper && $0.line.apps > 0 }
             for e in keepers {

@@ -90,6 +90,12 @@ struct PerformanceView: View {
                 empty("No live match stats in this scan. They come from the native reader and only cover matches played since the save was loaded. Season and career stats come from an imported save.")
             } else if source != .memory && store.saveStats == nil {
                 empty("Import your save to see this season's and career stats. Pitchside reads them from the .fm file; the save isn't changed.")
+            } else if tab == .league {
+                if source == .memory {
+                    empty("League comparisons use season stats from the imported save: pick This season or Last season.")
+                } else {
+                    LeagueChartsView(season: source == .thisSeason ? .current : .last, selection: $selection)
+                }
             } else {
                 content(entries(source), source: source, tab: tab)
             }
@@ -132,6 +138,7 @@ struct PerformanceView: View {
             case .creating: creating(rows)
             case .defending: defending(rows)
             case .goalkeeping: goalkeeping(rows)
+            case .league: EmptyView()
             }
             Text(footnote(source, tab: tab))
                 .font(.caption).foregroundStyle(.secondary)

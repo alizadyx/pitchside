@@ -29,6 +29,9 @@ extension PlayerFilter {
         if minGrowth > 0 { add("minGrowth", "Growth ≥ +\(minGrowth)", "meta") }
         if onlyNew { add("onlyNew", "New regens", "meta") }
         if freeAgentsOnly { add("free", "Free agents", "meta") }
+        if minLastMinutes > 0 { add("lsMin", "Last season ≥ \(minLastMinutes) min", "stats") }
+        if minOutput > 0 { add("lsOutput", "Output ≥ \(minOutput)th %ile", "stats") }
+        if minLastRating > 0 { add("lsRating", String(format: "Rating ≥ %.2f", minLastRating), "stats") }
         if !positions.isEmpty { add("positions", "Positions: " + positions.sorted().joined(separator: ", "), "positions") }
         if !roleCode.isEmpty {
             add("role", minRoleScore > 0 ? String(format: "%@ ≥ %.1f", roleName(roleCode), minRoleScore) : "Role: \(roleName(roleCode))", "role")
@@ -56,6 +59,9 @@ extension PlayerFilter {
         case "minGrowth": minGrowth = 0
         case "onlyNew": onlyNew = false
         case "free": freeAgentsOnly = false
+        case "lsMin": minLastMinutes = 0
+        case "lsOutput": minOutput = 0
+        case "lsRating": minLastRating = 0
         case "positions": positions = []
         case "role": roleCode = ""; minRoleScore = 0; roleAnyPosition = false
         case "maxValue": maxValue = 0

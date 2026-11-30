@@ -193,11 +193,11 @@ struct SquadView: View {
                     .help("Estimated from club and league size, the player's fame, ambition, loyalty, age, contract and transfer status. FM itself doesn't store this, so treat it as a guide.")
                     Picker("Leagues", selection: $store.signLeagues) {
                         ForEach(SigningCriteria.LeagueScope.allCases) { scope in
-                            Text(scope.title(country: store.myLeague?.country)).tag(scope.rawValue)
+                            Text(scope.title(country: store.signingLeague?.country)).tag(scope.rawValue)
                         }
                     }
                     .fixedSize()
-                    .help("Only players at clubs in leagues weaker than yours\(store.myLeague.map { " (\($0.division))" } ?? ""), worldwide or in your own country. Leagues are ranked by how famous their clubs are. A loanee counts in his parent club's league. Free agents have no league: use the Free agents switch.")
+                    .help("Only players at clubs in leagues weaker than yours\(store.signingLeague.map { " (\($0.division))" } ?? ""), worldwide or in your own country. Leagues are ranked by how famous their clubs are. A loanee counts in his parent club's league. Free agents have no league: use the Free agents switch.")
                     Toggle("Free agents", isOn: $store.signFreeAgents)
                         .help("Include players without a club")
                     Toggle("Depth signing", isOn: $store.signForDepth)

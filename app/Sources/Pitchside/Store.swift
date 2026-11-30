@@ -215,7 +215,7 @@ final class Store {
         didSet { UserDefaults.standard.set(signFreeAgents, forKey: "signFreeAgents"); refreshSuggestions() }
     }
     /// Your club's league and the country it's in, for the league filter's labels.
-    var myLeague: (division: String, country: String?)? {
+    var signingLeague: (division: String, country: String?)? {
         guard let m = interestModel, let d = m.division(ofClub: myClub) else { return nil }
         return (d, saveLeagueCountry[d] ?? m.leagueCountry[d])
     }

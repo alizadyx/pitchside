@@ -14,8 +14,7 @@ struct LeagueAnalysisView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let s = store.saveStats, let me = s.clubUid {
-                let a = LeagueAnalysis(stats: s)
+            if let s = store.saveStats, let me = s.clubUid, let a = store.leagueAnalysis {
                 let leagues = a.myLeagues()
                 let chosen = chosenLeague(leagues, a: a, me: me)
                 HStack(spacing: 10) {
@@ -365,8 +364,8 @@ private struct SquadTab: View {
                     .fmCard()
                 }
 
-                let ages = Dictionary(store.allPlayers.map { ($0.id, $0.age) }, uniquingKeysWith: { a, _ in a })
-                let profiles = SquadAnalysis.profiles(division: division, index: idx, ages: ages)
+                let byId = store.playerById
+                let profiles = SquadAnalysis.profiles(division: division, index: idx, age: { byId[$0]?.age })
                 if profiles.count >= 4 {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Age and ability of each club's regulars").font(.headline)
@@ -482,7 +481,8 @@ private struct ScoutingTab: View {
                 let weakest = gaps.filter { $0.output != nil }.min { $0.output! < $1.output! } ?? gaps.first!
                 let gap = gaps.first { $0.group.rawValue == groupRaw } ?? weakest
                 let budget = Int(Double(store.transferBudget) / max(store.rate, 0.0001))
-                let ups = SquadAnalysis.upgrades(for: gap, myClub: store.myClub, myDivision: division, index: idx, rows: store.allPlayers,
+                let ups = SquadAnalysis.upgrades(for: gap, myClub: store.myClub, myDivision: division, index: idx, byId: store.playerById,
+                                                 strength: store.divisionStrength,
                                                  maxValue: store.transferBudget > 0 ? budget : 0, bid: ScoutContext.bid)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -507,10 +507,10 @@ private struct ScoutingTab: View {
                 .fmCard()
 
                 if let prev = store.leaguePrevious {
-                    let strength = SquadAnalysis.divisionStrength(rows: store.allPlayers)
+                    let strength = store.divisionStrength
                     let mine = strength[division] ?? 0
                     let divisions = Set(strength.filter { $0.value >= mine * 0.75 }.map(\.key))
-                    let b = SquadAnalysis.breakouts(newer: idx, older: prev, rows: store.allPlayers, divisions: divisions)
+                    let b = SquadAnalysis.breakouts(newer: idx, older: prev, byId: store.playerById, divisions: divisions)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Breakout watch").font(.headline)
                         Text("Players aged 23 or under whose output jumped last season, in leagues at least about as strong as yours.")

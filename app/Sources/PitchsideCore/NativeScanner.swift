@@ -9,6 +9,8 @@ public final class NativeScanner {
         public let diagnostics: String
         public let players: Int
         public let staff: Int
+        /// The class map, to reuse on the next scan of the same game process.
+        public let census: Census
     }
 
     public typealias Progress = @Sendable (Double, String) -> Void
@@ -43,10 +45,12 @@ public final class NativeScanner {
     struct TeamInfo { var club: String?; var div: String?; var rep: Int; var age: Int }
 
     /// database: 0 men, 1 women, 2 both.
-    public func scan(database: Int = 0, club myClub: String? = nil, progress: Progress? = nil) throws -> Result {
+    /// `reuse`: the class map from an earlier scan of the same game process. Classes don't move while the
+    /// game runs, so the full memory pass that finds them can be skipped.
+    public func scan(database: Int = 0, club myClub: String? = nil, reuse: Census? = nil, progress: Progress? = nil) throws -> Result {
         let started = Date()
-        progress?(0.02, "Mapping memory…")
-        let census = try mem.census(engineFilter: cfg.engineImage)
+        progress?(0.02, reuse == nil ? "Mapping memory…" : "Finding players…")
+        let census = try reuse ?? Perf.measure("scan: class census") { try mem.census(engineFilter: cfg.engineImage) }
         let byVT = Dictionary(census.classes.map { ($0.vtable, $0) }, uniquingKeysWith: { a, _ in a })
 
         // Which classes are people (and which sub-object is the person), and which are teams.
@@ -248,7 +252,7 @@ public final class NativeScanner {
         diag += "\nMatch stats: \(stats.summary)\n"
         diag += fitnessSample(kept.filter { $0.isPlayer && $0.club != nil && $0.club == myClub }, injured: injured)
         progress?(1, "Scan finished")
-        return Result(export: export, diagnostics: diag, players: pCount, staff: sCount)
+        return Result(export: export, diagnostics: diag, players: pCount, staff: sCount, census: census)
     }
 
     // MARK: records

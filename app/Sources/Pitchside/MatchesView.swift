@@ -183,9 +183,8 @@ struct MatchReportView: View {
                 out.append(Line(uid: uid, name: "", match: m))
             }
         }
-        let ids = Set(out.map(\.uid))
-        let names = Dictionary(store.allPlayers.filter { ids.contains($0.id) }.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-        return out.map { Line(uid: $0.uid, name: names[$0.uid] ?? "Player \($0.uid)", match: $0.match) }
+        let byId = store.playerById
+        return out.map { Line(uid: $0.uid, name: byId[$0.uid]?.name ?? "Player \($0.uid)", match: $0.match) }
             .sorted { ($0.match.minutes, $0.match.rating) > ($1.match.minutes, $1.match.rating) }
     }
 }

@@ -6,13 +6,24 @@ import SwiftUI
 struct NextMatchView: View {
     @Environment(Store.self) private var store
     @State private var selection: UInt32?
+    /// Worked out in the background when its inputs change, not on every redraw.
+    @State private var computed: Plan?
+
+    private var planKey: String {
+        let squad = store.squadReport?.squad.map(\.id).sorted().map(String.init).joined(separator: ",") ?? ""
+        return [squad, store.formation.name, "\(store.formation.slots.map { $0.role + $0.position })",
+                store.meta?.scannedAt ?? "", store.saveStats?.exportedAt ?? "",
+                store.rotationUnavailable.sorted().map(String.init).joined(separator: ",")].joined(separator: "|")
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 opponentCard
-                if let plan = plan() {
+                if let plan = computed {
                     xiCard(plan)
+                } else if store.squadReport != nil {
+                    ProgressView().frame(maxWidth: .infinity)
                 } else {
                     Text("Scan your game and set your club and formation in Tactics & squad to get a suggested XI.")
                         .foregroundStyle(.secondary)
@@ -23,6 +34,7 @@ struct NextMatchView: View {
         }
         .navigationTitle("Next match")
         .profileInspector($selection)
+        .task(id: planKey) { computed = plan() }
     }
 
     // MARK: opponent

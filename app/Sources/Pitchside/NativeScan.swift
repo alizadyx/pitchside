@@ -61,7 +61,9 @@ extension Store {
         status = PluginStatus(state: "scanning", mode: "dump", progress: 0, message: "Connecting to FM…")
         let club = myClub
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        let cached = censusCache
         Task.detached(priority: .userInitiated) {
+            let started = Date()
             let progress: NativeScanner.Progress = { p, m in
                 Task { @MainActor in
                     guard self.nativeScanning else { return }
@@ -71,13 +73,18 @@ extension Store {
             do {
                 let offsets = try Store.loadScanOffsets()
                 let client = try AgentClient()
+                // Same game process as last time: reuse its class map and skip the full memory pass.
+                let pid = (try? client.hello())?.pid
+                let reuse = pid != nil && cached?.pid == pid ? cached?.census : nil
                 let r = try NativeScanner(memory: client, offsets: offsets, readerVersion: "native \(version)")
-                    .scan(database: 2, club: club.isEmpty ? nil : club, progress: progress)
+                    .scan(database: 2, club: club.isEmpty ? nil : club, reuse: reuse, progress: progress)
+                Perf.log("native scan", since: started, detail: "\(r.players) players, \(r.staff) staff" + (reuse != nil ? ", class map reused" : ""))
                 try FileManager.default.createDirectory(at: ScoutFiles.dir, withIntermediateDirectories: true)
                 try JSONEncoder().encode(r.export).write(to: ScoutFiles.export, options: .atomic)
                 try? r.diagnostics.write(to: ScoutFiles.diagnostics, atomically: true, encoding: .utf8)
                 let ms = r.export.meta.scanMs ?? 0
                 await MainActor.run {
+                    if let pid { self.censusCache = (pid, r.census) }
                     self.nativeScanning = false
                     self.status = PluginStatus(state: "done", mode: "dump", progress: 1,
                                                message: "Scan done: \(r.players.formatted()) players, \(r.staff.formatted()) staff in \(String(format: "%.1f", Double(ms) / 1000)) s",
@@ -85,6 +92,7 @@ extension Store {
                     self.reload()
                 }
             } catch {
+                await MainActor.run { self.censusCache = nil }   // start from a full memory pass next time
                 try? "Native scan failed \(Date())\n\(error.localizedDescription)\n".write(to: ScoutFiles.diagnostics, atomically: true, encoding: .utf8)
                 await MainActor.run {
                     self.nativeScanning = false

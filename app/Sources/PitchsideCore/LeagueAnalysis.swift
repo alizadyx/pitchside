@@ -2,24 +2,67 @@ import Foundation
 
 /// League-level analytics from the save: tables on expected goals, team profiles and style, fixture
 /// difficulty. Clubs are save club ids; names come from the save.
-public struct LeagueAnalysis: Sendable {
+/// Built once per imported save: results and matches are indexed by club and by league season, and every
+/// table, profile and strength is remembered, so screens can ask again for free.
+public final class LeagueAnalysis: @unchecked Sendable {
     public let stats: SaveStats
+    let scoresByClub: [Int: [SaveStats.Score]]
+    let scoresByLeague: [String: [SaveStats.Score]]
+    let matchesByClub: [Int: [SaveStats.ClubMatch]]
+    let matchesByLeague: [String: [SaveStats.ClubMatch]]
+    /// "date|club" → that club's numbers in that match (to find the opponent's side of a match).
+    let matchByKey: [String: SaveStats.ClubMatch]
+    let clubByName: [String: Int]
+    private let lock = NSLock()
+    private var tables: [String: [TableRow]] = [:]
+    private var profileCache: [String: [Int: [String: Double]]] = [:]
+    private var strengths: [Int: (ppg: Double, xgDiff: Double)?] = [:]
+    private var leagues: [String: Int?] = [:]
 
-    public init(stats: SaveStats) { self.stats = stats }
+    public init(stats: SaveStats) {
+        self.stats = stats
+        var byClub: [Int: [SaveStats.Score]] = [:], byLeague: [String: [SaveStats.Score]] = [:]
+        for s in stats.scores {
+            byClub[s.home, default: []].append(s); byClub[s.away, default: []].append(s)
+            byLeague["\(s.competition)|\(s.season)", default: []].append(s)
+        }
+        scoresByClub = byClub; scoresByLeague = byLeague
+        var mClub: [Int: [SaveStats.ClubMatch]] = [:], mLeague: [String: [SaveStats.ClubMatch]] = [:]
+        var key: [String: SaveStats.ClubMatch] = [:]
+        for m in stats.clubMatches {
+            mClub[m.club, default: []].append(m)
+            mLeague["\(m.competition)|\(m.season)", default: []].append(m)
+            key["\(m.date)|\(m.club)"] = m
+        }
+        matchesByClub = mClub; matchesByLeague = mLeague; matchByKey = key
+        var names: [String: Int] = [:]
+        for (id, c) in stats.clubs where !c.name.isEmpty && names[c.name] == nil { names[c.name] = id }
+        clubByName = names
+    }
+
+    private func memo<T>(_ read: () -> T?, _ write: (T) -> Void, _ make: () -> T) -> T {
+        lock.lock(); if let v = read() { lock.unlock(); return v }; lock.unlock()
+        let v = make()
+        lock.lock(); write(v); lock.unlock()
+        return v
+    }
 
     public func name(_ club: Int) -> String { stats.clubs[club]?.name ?? "Club \(club)" }
 
     /// The competition a club played most in a season (its league).
     public func league(of club: Int, season: Int) -> Int? {
-        var n: [Int: Int] = [:]
-        for s in stats.scores where s.season == season && (s.home == club || s.away == club) { n[s.competition, default: 0] += 1 }
-        return n.max { $0.value < $1.value }?.key
+        let k = "\(club)|\(season)"
+        return memo({ leagues[k] }, { leagues[k] = $0 }) {
+            var n: [Int: Int] = [:]
+            for s in scoresByClub[club] ?? [] where s.season == season { n[s.competition, default: 0] += 1 }
+            return n.max { $0.value < $1.value }?.key
+        }
     }
 
     /// Seasons (newest first) in which your club played league football, with that league.
     public func myLeagues() -> [(season: Int, competition: Int)] {
         guard let me = stats.clubUid else { return [] }
-        let seasons = Set(stats.scores.filter { $0.home == me || $0.away == me }.map(\.season)).sorted(by: >)
+        let seasons = Set((scoresByClub[me] ?? []).map(\.season)).sorted(by: >)
         return seasons.compactMap { s in league(of: me, season: s).map { (s, $0) } }
     }
 
@@ -66,18 +109,22 @@ public struct LeagueAnalysis: Sendable {
     /// The league table for a competition and season: results from every fixture, expected numbers from the
     /// matches the save kept team stats for. Sorted by points, then goal difference.
     public func table(competition: Int, season: Int) -> [TableRow] {
+        let k = "\(competition)|\(season)"
+        return memo({ tables[k] }, { tables[k] = $0 }) { makeTable(competition: competition, season: season) }
+    }
+
+    private func makeTable(competition: Int, season: Int) -> [TableRow] {
+        let k = "\(competition)|\(season)"
         var rows: [Int: TableRow] = [:]
         func row(_ c: Int) -> TableRow { rows[c] ?? TableRow(club: c, name: name(c)) }
-        for s in stats.scores where s.competition == competition && s.season == season {
+        for s in scoresByLeague[k] ?? [] {
             var h = row(s.home), a = row(s.away)
             h.all.add(s.homeGoals, s.awayGoals); h.home.add(s.homeGoals, s.awayGoals)
             a.all.add(s.awayGoals, s.homeGoals); a.away.add(s.awayGoals, s.homeGoals)
             rows[s.home] = h; rows[s.away] = a
         }
-        let ms = stats.clubMatches.filter { $0.competition == competition && $0.season == season }
-        let byKey = Dictionary(ms.map { ("\($0.date)|\($0.club)", $0) }, uniquingKeysWith: { a, _ in a })
-        for m in ms {
-            guard var r = rows[m.club], let o = byKey["\(m.date)|\(m.opponent)"] else { continue }
+        for m in matchesByLeague[k] ?? [] {
+            guard var r = rows[m.club], let o = matchByKey["\(m.date)|\(m.opponent)"] else { continue }
             r.statMatches += 1
             r.xgFor += m.line.xg; r.xgAgainst += o.line.xg
             r.xPoints += Self.expectedPoints(m.line.xg, o.line.xg)
@@ -121,8 +168,13 @@ public struct LeagueAnalysis: Sendable {
 
     /// Per-match averages for every club in a competition and season (matches with team stats).
     public func profiles(competition: Int, season: Int) -> [Int: [String: Double]] {
-        let ms = stats.clubMatches.filter { $0.competition == competition && $0.season == season }
-        let byKey = Dictionary(ms.map { ("\($0.date)|\($0.club)", $0) }, uniquingKeysWith: { a, _ in a })
+        let k = "\(competition)|\(season)"
+        return memo({ profileCache[k] }, { profileCache[k] = $0 }) { makeProfiles(k) }
+    }
+
+    private func makeProfiles(_ k: String) -> [Int: [String: Double]] {
+        let ms = matchesByLeague[k] ?? []
+        let byKey = matchByKey
         var sums: [Int: [String: Double]] = [:], counts: [Int: Int] = [:]
         var shots: [Int: (Int, Int, Int, Int, Int, Int)] = [:]   // shots, on target, goals, outside, passes, completed
         for m in ms {
@@ -183,18 +235,24 @@ public struct LeagueAnalysis: Sendable {
 
     /// A club's latest matches with team stats (any competition), oldest first.
     public func form(_ club: Int, last n: Int = 12) -> [FormPoint] {
-        let mine = stats.clubMatches.filter { $0.club == club }
-        let byKey = Dictionary(stats.clubMatches.filter { $0.opponent == club }.map { ("\($0.date)|\($0.club)", $0) },
-                               uniquingKeysWith: { a, _ in a })
-        return mine.suffix(n).map { m in
+        (matchesByClub[club] ?? []).suffix(n).map { m in
             FormPoint(date: m.date, opponent: name(m.opponent), xgFor: m.line.xg,
-                      xgAgainst: byKey["\(m.date)|\(m.opponent)"]?.line.xg ?? 0, goalsFor: m.goalsFor, goalsAgainst: m.goalsAgainst)
+                      xgAgainst: matchByKey["\(m.date)|\(m.opponent)"]?.line.xg ?? 0, goalsFor: m.goalsFor, goalsAgainst: m.goalsAgainst)
         }
     }
 
     /// Strength of a club now: points per game and xG difference per match over its last 10 matches.
     public func strength(_ club: Int) -> (ppg: Double, xgDiff: Double)? {
-        let res = stats.scores.filter { $0.home == club || $0.away == club }.suffix(10)
+        lock.lock()
+        if let cached = strengths[club] { lock.unlock(); return cached }
+        lock.unlock()
+        let v = makeStrength(club)
+        lock.lock(); strengths[club] = .some(v); lock.unlock()
+        return v
+    }
+
+    private func makeStrength(_ club: Int) -> (ppg: Double, xgDiff: Double)? {
+        let res = (scoresByClub[club] ?? []).suffix(10)
         guard res.count >= 3 else { return nil }
         let pts = res.map { s -> Int in
             let (f, a) = s.home == club ? (s.homeGoals, s.awayGoals) : (s.awayGoals, s.homeGoals)
@@ -229,7 +287,7 @@ public struct LeagueAnalysis: Sendable {
         }
     }
 
-    public func clubId(named n: String) -> Int? { stats.clubs.first { $0.value.name == n }?.key }
+    public func clubId(named n: String) -> Int? { clubByName[n] }
 }
 
 /// Squad-level comparisons with the league, from the season stats of players now in your division.
@@ -288,11 +346,11 @@ public enum SquadAnalysis {
     }
 
     /// Average age and CA of each club's eleven most-used players.
-    public static func profiles(division: String, index: LeagueIndex, ages: [UInt32: Int]) -> [Profile] {
+    public static func profiles(division: String, index: LeagueIndex, age: (UInt32) -> Int?) -> [Profile] {
         Dictionary(grouping: index.entries.filter { $0.division == division }, by: \.club).compactMap { club, ps in
             let top = ps.sorted { $0.line.minutes > $1.line.minutes }.prefix(11)
             guard top.count >= 8 else { return nil }
-            let a = top.compactMap { ages[$0.uid] }
+            let a = top.compactMap { age($0.uid) }
             return Profile(club: club, age: a.isEmpty ? 0 : Double(a.reduce(0, +)) / Double(a.count),
                            ca: Double(top.map(\.ca).reduce(0, +)) / Double(top.count))
         }
@@ -312,12 +370,10 @@ public enum SquadAnalysis {
 
     /// Players who would improve your weakest spot: same position group, clearly higher output, in a
     /// league at least ~75% as strong as yours, signable, within budget.
-    public static func upgrades(for gap: Gap, myClub: String, myDivision: String, index: LeagueIndex, rows: [PlayerRow],
-                                maxValue: Int, bid: BidContext?, limit: Int = 25) -> [(PlayerRow, Double)] {
-        let strength = divisionStrength(rows: rows)
+    public static func upgrades(for gap: Gap, myClub: String, myDivision: String, index: LeagueIndex, byId: [UInt32: PlayerRow],
+                                strength: [String: Double], maxValue: Int, bid: BidContext?, limit: Int = 25) -> [(PlayerRow, Double)] {
         let mine = strength[myDivision] ?? 0
         let floor = max(60, (gap.output ?? 40) + 10)
-        let byId = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var out: [(PlayerRow, Double)] = []
         for e in index.entries where e.group == gap.group && e.club != myClub && e.line.minutes >= index.minMinutes {
             guard let o = index.output(e.uid), o >= floor, (strength[e.division] ?? 0) >= mine * 0.75,
@@ -330,9 +386,8 @@ public enum SquadAnalysis {
     }
 
     /// Young players whose output jumped from the season before to last season (or from last season to this).
-    public static func breakouts(newer: LeagueIndex, older: LeagueIndex, rows: [PlayerRow], divisions: Set<String>,
+    public static func breakouts(newer: LeagueIndex, older: LeagueIndex, byId: [UInt32: PlayerRow], divisions: Set<String>,
                                  maxAge: Int = 23, limit: Int = 25) -> [(PlayerRow, Double, Double)] {
-        let byId = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var out: [(PlayerRow, Double, Double)] = []
         for e in newer.entries where divisions.contains(e.division) && e.line.minutes >= newer.minMinutes {
             guard let r = byId[e.uid], r.age <= maxAge, let now = newer.output(e.uid) else { continue }

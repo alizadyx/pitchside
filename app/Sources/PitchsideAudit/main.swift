@@ -55,7 +55,7 @@ if args.count >= 3, args[1] == "league" {
                 let o = a.clubId(named: f.opponent)
                 print(" next", f.date, f.opponent, f.home ? "H" : "A", o.flatMap { a.difficulty(opponent: $0, mine: me, home: f.home) } as Any)
             }
-            print("team percentiles for effectiveness:", Effectiveness.teamPercentiles(s)?.sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value))" } ?? [])
+            print("team percentiles for effectiveness:", Effectiveness.teamPercentiles(a)?.sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value))" } ?? [])
             print("form", a.form(me, last: 5).map { "\($0.opponent) \($0.goalsFor)-\($0.goalsAgainst) xG \($0.xgFor)-\($0.xgAgainst)" })
         }
     } catch { print("failed: \(error)"); exit(1) }
@@ -81,6 +81,11 @@ if args.count >= 4, args[1] == "agentscan" {
         let offsets = try ScanOffsets.load(Data(contentsOf: URL(fileURLWithPath: args[3])))
         let r = try NativeScanner(memory: client, offsets: offsets, readerVersion: "audit").scan(club: ProcessInfo.processInfo.environment["PITCHSIDE_CLUB"]) { p, m in
             FileHandle.standardError.write("\(Int(p * 100))% \(m)\n".data(using: .utf8)!)
+        }
+        if ProcessInfo.processInfo.environment["PITCHSIDE_TWICE"] != nil {
+            let t = Date()
+            let again = try NativeScanner(memory: client, offsets: offsets, readerVersion: "audit").scan(reuse: r.census)
+            FileHandle.standardError.write("second scan reusing the class map: \(again.players) players, \(again.staff) staff in \(Int(Date().timeIntervalSince(t) * 1000)) ms\n".data(using: .utf8)!)
         }
         let enc = JSONEncoder()
         enc.outputFormatting = [.sortedKeys]

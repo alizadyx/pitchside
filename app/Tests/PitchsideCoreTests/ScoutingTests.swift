@@ -47,7 +47,8 @@ final class ScoutingTests: XCTestCase {
         XCTAssertTrue(s.contains { $0.text.contains("Release clause") && $0.kind == .opportunity })
         XCTAssertTrue(BidSignals.advice(s)!.text.hasPrefix("Wait and sign him free"))
         var free = p; free.club = nil
-        XCTAssertEqual(BidSignals.advice(BidSignals.of(row(free), c))?.text, "Sign now: no fee")
+        // signals are remembered per context, so a changed player needs a fresh one (the app makes one per scan)
+        XCTAssertEqual(BidSignals.advice(BidSignals.of(row(free), ctx()))?.text, "Sign now: no fee")
     }
 
     func testReadiness() {

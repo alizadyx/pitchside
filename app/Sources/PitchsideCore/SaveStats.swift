@@ -13,21 +13,22 @@ public struct SaveStats: Sendable {
                  clearances, blocks, possessionWon, possessionLost, fouls, mistakes, goalsAllowed, savesHeld,
                  savesParried, savesTipped, shotsOnTargetFaced, xgPrevented, npxg
         }
-        var v: [Double]
+        /// Stored as Float: hundreds of thousands of season lines, half the memory of Double, plenty of precision.
+        var v: [Float]
         /// Matches in blocks that record distance (older seasons often have none).
         public var kmApps = 0
 
-        public init() { v = Array(repeating: 0, count: Self.count) }
+        public init() { v = [Float](repeating: 0, count: Self.count) }
 
         init(_ values: ArraySlice<Any>) {
-            v = values.prefix(Self.count).map { ($0 as? NSNumber)?.doubleValue ?? 0 }
-            if v.count < Self.count { v += Array(repeating: 0, count: Self.count - v.count) }
+            v = values.prefix(Self.count).map { ($0 as? NSNumber)?.floatValue ?? 0 }
+            if v.count < Self.count { v += [Float](repeating: 0, count: Self.count - v.count) }
             kmApps = v[F.km.rawValue] > 0 ? Int(v[0] + v[1]) : 0
         }
 
         subscript(_ f: F) -> Double {
-            get { v[f.rawValue] }
-            set { v[f.rawValue] = newValue }
+            get { Double(v[f.rawValue]) }
+            set { v[f.rawValue] = Float(newValue) }
         }
         private func i(_ f: F) -> Int { Int(v[f.rawValue]) }
 
@@ -90,7 +91,7 @@ public struct SaveStats: Sendable {
 
         public static func + (a: Line, b: Line) -> Line {
             var o = Line()
-            for k in 0..<count { o.v[k] = a.v[k] + b.v[k] }
+            for k in 0..<count { o.v[k] = a.v[k] + b.v[k] }   // Float sums: fine at these sizes
             let rated = a.rated + b.rated
             o[.rating] = rated > 0 ? (a.rating * Double(a.rated) + b.rating * Double(b.rated)) / Double(rated) : 0
             o.kmApps = a.kmApps + b.kmApps

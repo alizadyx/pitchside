@@ -114,9 +114,8 @@ public enum Effectiveness {
 
     /// Your club's league percentiles by team metric, from the latest league season with at least
     /// ten matches of team stats.
-    public static func teamPercentiles(_ stats: SaveStats) -> [String: Double]? {
-        guard let me = stats.clubUid else { return nil }
-        let a = LeagueAnalysis(stats: stats)
+    public static func teamPercentiles(_ a: LeagueAnalysis) -> [String: Double]? {
+        guard let me = a.stats.clubUid else { return nil }
         for l in a.myLeagues() {
             let prof = a.profiles(competition: l.competition, season: l.season)
             guard (prof[me]?["matches"] ?? 0) >= 10 else { continue }

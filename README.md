@@ -152,6 +152,8 @@ Patches can move data around in memory. If a scan finds very few players, or val
 | Scan finds very few players, or values are wrong | See *After a Football Manager patch*. |
 | Ages are a year off | Check the in-game date in the status bar; if it's wrong, set the season in Settings (⌘,). |
 | *"Pitchside.app can't be opened"* | Right-click it → **Open** → **Open**. Apps you build yourself aren't notarised by Apple. |
+| Something feels slow | `~/Library/Application Support/Pitchside/perf.log` times every scan, save import, table rebuild and league build (last 400 lines). Attach it to an issue. |
+| Save import didn't run | An unchanged save is skipped. Use **Import ▾ → Re-import anyway…** to force it. |
 
 ## Known limitations
 

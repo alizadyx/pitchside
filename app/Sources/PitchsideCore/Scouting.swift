@@ -8,6 +8,15 @@ public struct BidSignal: Identifiable, Sendable, Hashable {
     public let kind: Kind
 }
 
+/// Signals already worked out for this context (a new context starts empty).
+public final class BidCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var map: [UInt32: [BidSignal]] = [:]
+    public init() {}
+    func get(_ id: UInt32) -> [BidSignal]? { lock.lock(); defer { lock.unlock() }; return map[id] }
+    func set(_ id: UInt32, _ s: [BidSignal]) { lock.lock(); map[id] = s; lock.unlock() }
+}
+
 /// What the signals need beyond the player himself.
 public struct BidContext: Sendable {
     public var gameDate: String?
@@ -16,6 +25,8 @@ public struct BidContext: Sendable {
     public var clauses: [UInt32: [SaveStats.ReleaseClause]] = [:]
     public var lastSeason: LeagueIndex?
     public var formatMoney: @Sendable (Int) -> String = { "£\($0)" }
+    /// Filled as signals are asked for; lists, filters and cards share it.
+    public let cache = BidCache()
     public init() {}
 
     public var ukRules: Bool { clubCountry.map(BidSignals.ukClubCountries.contains) ?? false }
@@ -29,6 +40,13 @@ public enum BidSignals {
 
     /// Every signal for one player, most decisive first.
     public static func of(_ r: PlayerRow, _ c: BidContext) -> [BidSignal] {
+        if let s = c.cache.get(r.id) { return s }
+        let s = compute(r, c)
+        c.cache.set(r.id, s)
+        return s
+    }
+
+    static func compute(_ r: PlayerRow, _ c: BidContext) -> [BidSignal] {
         let p = r.person
         var out: [BidSignal] = []
         func add(_ t: String, _ k: BidSignal.Kind) { out.append(BidSignal(text: t, kind: k)) }

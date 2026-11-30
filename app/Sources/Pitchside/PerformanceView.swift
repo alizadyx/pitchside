@@ -400,6 +400,7 @@ struct SaveImportControl: View {
                 }
                 Menu(store.saveStats == nil ? "Import save…" : "Re-import…") {
                     Button("Import stats from a save…") { store.importSave() }
+                    Button("Re-import anyway…") { store.importSave(force: true) }
                     Button("Load everything from a save (no game needed)…") { store.importSave(everything: true) }
                         .help("Replaces the scan with the save's players and staff. No live fitness, injuries or hidden values from memory.")
                 } primaryAction: {

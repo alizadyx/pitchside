@@ -59,69 +59,30 @@ final class Store {
     /// Names for the save's nationality and league ids, learned from scans.
     var saveNames = SaveNames.load()
 
-    /// Learns nationality and league names from the scan whenever a scan and a save are both loaded.
-    func learnSaveNames() {
-        guard let s = saveStats, let file = lastScanFile, file.meta.plugin != "save" else { return }
-        var n = saveNames
-        n.learn(players: file.players, stats: s)
-        if n != saveNames { saveNames = n; n.save() }
-    }
 
-    /// Bid signals and signing rules for every list (needs the save for clauses, nationality and club country).
-    func refreshBidContext() {
-        var c = BidContext()
-        c.gameDate = currentGameDate
-        if let s = saveStats {
-            c.clauses = s.clauses
-            c.clubCountry = saveNames.country(ofClub: s.clubUid, in: s)
-        }
-        if c.clubCountry == nil {
-            // No save: assume the country most of your squad is from is where the club is (good enough for
-            // lower-league British clubs, which is where the rules bite).
-            let nats = squadRows.compactMap(\.person.nat)
-            c.clubCountry = Dictionary(grouping: nats, by: { $0 }).max { $0.value.count < $1.value.count }?.key
-        }
-        c.lastSeason = leagueLast
-        let symbol = currency.symbol, r = rate
-        c.formatMoney = { Money.format($0, symbol: symbol, perGbp: r) }
-        ScoutContext.bid = c
-    }
+
+    /// League tables, profiles and fixture difficulty from the save, built once per import.
+    var leagueAnalysis: LeagueAnalysis?
+    /// Every player by id (shared by screens that look players up).
+    private(set) var playerById: [UInt32: PlayerRow] = [:]
+    /// Average club reputation per division (a rough strength scale), worked out once per scan.
+    private(set) var divisionStrength: [String: Double] = [:]
 
     /// League percentiles, team tables and similar players for last season and this season.
     var leagueLast: LeagueIndex?
     var leagueCurrent: LeagueIndex?
     var leaguePrevious: LeagueIndex?
-    private var leagueKey = ""
+    var leagueKey = ""
 
-    /// Builds the league indexes when the scan or the imported save changes (players are grouped by
-    /// their current division from the scan).
-    func rebuildLeague() {
-        guard let s = saveStats, !allPlayers.isEmpty, let keys = meta?.positionKeys else { return }
-        let key = "\(allPlayers.count)-\(meta?.scannedAt ?? "")-\(s.exportedAt ?? "")"
-        guard key != leagueKey else { return }
-        leagueKey = key
-        let rows = allPlayers
-        Task.detached(priority: .utility) {
-            let last = LeagueIndex(rows: rows, stats: s, season: .last, positionKeys: keys)
-            let current = LeagueIndex(rows: rows, stats: s, season: .current, positionKeys: keys)
-            let previous = LeagueIndex(rows: rows, stats: s, season: .previous, positionKeys: keys)
-            _ = last.output(0)            // warm the output scores off the main thread
-            await MainActor.run {
-                self.leagueLast = last
-                self.leagueCurrent = current
-                self.leaguePrevious = previous
-                ScoutContext.lastSeason = last
-                self.refreshBidContext()
-                self.refilter()
-            }
-        }
-    }
 
     /// When the export was last written (the last scan).
     var lastScanDate: Date? { exportStamp }
     var nativeScanning = false
     var pingInFlight = false
     var ticks = 0
+    private var lastStatusStamp: Date?
+    /// The class map from the last native scan, per game process: later scans skip the full memory pass.
+    var censusCache: (pid: Int, census: Census)?
 
     // Calibration
     var targets: [CalibrationTarget] = [] { didSet { saveTargets() } }
@@ -348,20 +309,11 @@ final class Store {
     /// Every FM27 preset (style + IP/OOP shapes) fitted to the squad, best first.
     private(set) var presetFits: [TacticsAdvisor.PresetFit] = []
     /// Effectiveness rating per preset id (roles, style, depth and, with a save, match evidence).
-    private(set) var presetEffect: [String: PresetEffectiveness] = [:]
-    private var teamPercentiles: (key: String, value: [String: Double]?)?
+    var presetEffect: [String: PresetEffectiveness] = [:]
+    var teamPercentiles: (key: String, value: [String: Double]?)?
     /// Asks the window to open a sidebar section (set by buttons that jump elsewhere).
     var navigate: SidebarItem?
 
-    func refreshEffectiveness() {
-        var team: [String: Double]?
-        if let s = saveStats {
-            let key = s.exportedAt ?? s.file
-            if teamPercentiles?.key != key { teamPercentiles = (key, Effectiveness.teamPercentiles(s)) }
-            team = teamPercentiles?.value
-        }
-        presetEffect = Effectiveness.rate(presetFits, team: team)
-    }
     var presetChoice: String?
     var presetStyle = ""
     /// 0 by roles, 1 by style fit, 2 both.
@@ -501,24 +453,18 @@ final class Store {
         }
     }
 
-    private var lastFile: ExportFile?
+    var lastFile: ExportFile?
 
     private func buildRows(_ file: ExportFile) {
         lastFile = file
         rebuildRows()
     }
 
-    /// A new save import: learn names, add second nationalities, rebuild the league tables.
-    func saveStatsChanged() {
-        learnSaveNames()
-        refreshEffectiveness()
-        if lastFile != nil { rebuildRows() } else { rebuildLeague() }
-    }
 
     /// The last export read from a real scan (not built from a save), for learning names.
-    private var lastScanFile: ExportFile? { lastFile }
+    var lastScanFile: ExportFile? { lastFile }
 
-    private func rebuildRows() {
+    func rebuildRows() {
         guard let file = lastFile else { return }
         learnSaveNames()
         let ref = referenceDate
@@ -526,6 +472,7 @@ final class Store {
         let growth = growthMap, prev = previousIds
         let save = saveStats, names = saveNames
         Task.detached(priority: .userInitiated) {
+            let started = Date()
             var people = file.players
             if let save {
                 for i in people.indices where people[i].nat2 == nil {
@@ -538,9 +485,14 @@ final class Store {
             let nations = Array(Set(p.compactMap { $0.person.nat }.filter { !$0.isEmpty })).sorted()
             let divisions = Array(Set(p.compactMap { $0.person.div }.filter { !$0.isEmpty })).sorted()
             let s = RowBuilder.staff(file.staff, reference: ref)
+            let byId = Dictionary(p.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let strength = SquadAnalysis.divisionStrength(rows: p)
+            Perf.log("build rows", since: started, detail: "\(p.count) players, \(s.count) staff")
             await MainActor.run {
                 self.interestModel = nil
                 self.allPlayers = p
+                self.playerById = byId
+                self.divisionStrength = strength
                 self.applyMetaRatings()
                 self.allStaff = s
                 self.clubs = clubs
@@ -734,12 +686,18 @@ final class Store {
     private func tick() {
         let fm = FileManager.default
         ticks += 1
-        if ticks % 3 == 1 { checkAgent() }
+        // Ping the game every 3 s while things are changing, every 15 s once connected and idle.
+        if ticks % (agentLink == .connected ? 15 : 3) == 1 { checkAgent() }
         if nativeScanning { return }
-        if let s = ScoutFiles.readStatus(), s != status {
-            let finishedDiscovery = s.state == "done" && s.mode == "discover" && status?.state == "scanning"
-            status = s
-            if finishedDiscovery { loadReport() }
+        // The plugin's status file: read it only when it changed on disk.
+        let statusStamp = (try? fm.attributesOfItem(atPath: ScoutFiles.status.path)[.modificationDate]) as? Date
+        if statusStamp != lastStatusStamp {
+            lastStatusStamp = statusStamp
+            if let s = ScoutFiles.readStatus(), s != status {
+                let finishedDiscovery = s.state == "done" && s.mode == "discover" && status?.state == "scanning"
+                status = s
+                if finishedDiscovery { loadReport() }
+            }
         }
         // Request still lying there after a few seconds → plugin isn't running.
         if let t = pendingRequestAt {

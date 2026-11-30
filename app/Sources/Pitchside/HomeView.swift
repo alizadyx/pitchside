@@ -249,7 +249,7 @@ struct HomeView: View {
     private var shortlistWatch: some View {
         let today = store.currentGameDate
         let soon = today.flatMap(Ages.date).map { Calendar.current.date(byAdding: .month, value: 6, to: $0)! }
-        let alerts: [(PlayerRow, String, Color)] = store.allPlayers.filter { store.shortlist.contains($0.id) }.compactMap { r in
+        let alerts: [(PlayerRow, String, Color)] = store.shortlist.compactMap { store.playerById[$0] }.sorted { $0.name < $1.name }.compactMap { r in
             let p = r.person
             if (p.club ?? "").isEmpty { return (r, "free agent", Theme.good) }
             if p.lst == true { return (r, "transfer listed", Theme.good) }

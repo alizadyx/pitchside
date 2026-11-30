@@ -131,18 +131,35 @@ enum SaveImporter {
 extension Store {
     func loadSaveStats() {
         Task.detached(priority: .utility) {
-            guard let data = try? Data(contentsOf: SaveStats.url), let s = try? SaveStats.load(data) else { return }
+            let started = Date()
+            guard let data = try? Data(contentsOf: SaveStats.url, options: .mappedIfSafe), let s = try? SaveStats.load(data) else { return }
+            Perf.log("load imported save stats", since: started, detail: "\(data.count / 1_000_000) MB")
             await MainActor.run { self.saveStats = s; self.saveStatsChanged() }
         }
     }
 
     /// Imports a save's stats; with `everything`, also replaces the scan with the save's players and staff
     /// (for when the game isn't running or the reader can't be used).
-    func importSave(everything: Bool = false) {
+    /// A save file's identity for "nothing changed since the last import": path, size and modification time.
+    static func signature(_ url: URL) -> String? {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = a[.size] as? Int, let date = a[.modificationDate] as? Date else { return nil }
+        return "\(url.path)|\(size)|\(Int(date.timeIntervalSince1970))"
+    }
+
+    func importSave(everything: Bool = false, force: Bool = false) {
         guard saveImport == nil, let url = SaveImporter.chooseSave() else { return }
+        let sig = Store.signature(url)
+        // The same file as last time, unchanged: nothing new to read (about a minute saved).
+        if !everything, !force, saveStats != nil, let sig, sig == UserDefaults.standard.string(forKey: "lastImportSignature") {
+            saveImportError = "This save hasn't changed since the last import. Save in FM first, or use Re-import anyway."
+            return
+        }
         saveImport = (0, "Starting…")
+        saveImportError = nil
         let names = saveNames
         Task.detached(priority: .userInitiated) {
+            let started = Date()
             do {
                 let s = try SaveImporter.importSave(url, roster: everything) { p, m in
                     Task { @MainActor in if self.saveImport != nil { self.saveImport = (p, m) } }
@@ -153,7 +170,9 @@ extension Store {
                     try JSONEncoder().encode(file).write(to: ScoutFiles.export, options: .atomic)
                     try? FileManager.default.removeItem(at: SaveImporter.rosterURL)
                 }
+                Perf.log(everything ? "import everything from save" : "import save", since: started)
                 await MainActor.run {
+                    if let sig { UserDefaults.standard.set(sig, forKey: "lastImportSignature") }
                     self.saveStats = s
                     self.saveStatsChanged()
                     self.saveImport = nil

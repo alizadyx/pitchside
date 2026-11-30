@@ -191,6 +191,15 @@ struct SquadView: View {
                     }
                     .fixedSize()
                     .help("Estimated from club and league size, the player's fame, ambition, loyalty, age, contract and transfer status. FM itself doesn't store this, so treat it as a guide.")
+                    Picker("Leagues", selection: $store.signLeagues) {
+                        ForEach(SigningCriteria.LeagueScope.allCases) { scope in
+                            Text(scope.title(country: store.myLeague?.country)).tag(scope.rawValue)
+                        }
+                    }
+                    .fixedSize()
+                    .help("Only players at clubs in leagues weaker than yours\(store.myLeague.map { " (\($0.division))" } ?? ""), worldwide or in your own country. Leagues are ranked by how famous their clubs are. A loanee counts in his parent club's league. Free agents have no league: use the Free agents switch.")
+                    Toggle("Free agents", isOn: $store.signFreeAgents)
+                        .help("Include players without a club")
                     Toggle("Depth signing", isOn: $store.signForDepth)
                         .help("Compare with the backup instead of the starter")
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -371,6 +380,13 @@ struct SquadView: View {
                     Text(String(format: "must beat %.1f", store.signForDepth ? slot.backupScore : slot.starterScore))
                         .font(.callout).padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Theme.panelAlt, in: Capsule())
+                    if let p = store.signForDepth ? slot.backup : slot.starter, p.meta > 0 {
+                        Text("\(p.name): meta \(String(format: "%.1f", p.meta)) · \(p.metaRating)%")
+                            .font(.callout).monospacedDigit().lineLimit(1)
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(Theme.panelAlt, in: Capsule())
+                            .help("Your \(store.signForDepth ? "backup" : "starter")'s Meta and Meta %, to compare with the Meta columns below")
+                    }
                 } else {
                     Text("Click a position on the pitch").foregroundStyle(.secondary)
                 }
@@ -636,7 +652,8 @@ struct FormationPitch: View {
                 PitchBackground()
                 ForEach(report.slots) { a in
                     if let pt = points[a.slot.label] {
-                        SlotMarker(a: a, selected: store.selectedSlot == a.slot.label, scale: store.squadScale)
+                        SlotMarker(a: a, selected: store.selectedSlot == a.slot.label, scale: store.squadScale,
+                                   metaScale: store.squadMetaScale)
                             .position(x: pt.x * geo.size.width, y: pt.y * geo.size.height)
                             .onTapGesture { store.selectedSlot = a.slot.label }
                             .contextMenu { SlotMenu(label: a.slot.label, store: store) }
@@ -652,6 +669,7 @@ struct SlotMarker: View {
     let a: SlotAnalysis
     let selected: Bool
     var scale: ScoreScale? = nil
+    var metaScale: ScoreScale? = nil
 
     var body: some View {
         let colour: Color = a.weakness > 2.5 ? Theme.bad : a.weakness > 1 ? Theme.warn : Theme.good
@@ -671,6 +689,15 @@ struct SlotMarker: View {
                 Text(a.starter == nil ? "empty" : String(format: "%.1f", a.starterScore))
                     .font(.system(size: 10, weight: .bold)).monospacedDigit()
                     .foregroundStyle(a.starter == nil ? Theme.bad : RelColor.color(a.starterScore, scale))
+            }
+            if let s = a.starter, s.meta > 0 {
+                HStack(spacing: 3) {
+                    Text("meta").foregroundStyle(.secondary)
+                    Text(String(format: "%.1f", s.meta)).foregroundStyle(RelColor.color(s.meta, metaScale))
+                    Text("· \(s.metaRating)%").foregroundStyle(.secondary)
+                }
+                .font(.system(size: 9, weight: .semibold)).monospacedDigit().lineLimit(1)
+                .help("Meta \(String(format: "%.1f", s.meta)): better than \(s.metaRating)% of first-team players in your division")
             }
         }
         .padding(.horizontal, 5).padding(.vertical, 3)
@@ -762,6 +789,10 @@ struct SlotCard: View {
                                     .help("Can play here but isn't a natural (familiarity \(o.familiarity))")
                             }
                             Spacer()
+                            if o.row.meta > 0 {
+                                Text("meta \(String(format: "%.1f", o.row.meta)) · \(o.row.metaRating)%")
+                                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                            }
                             Text(String(format: "%.1f", o.score)).monospacedDigit()
                                 .foregroundStyle(store.scoreColor(o.score))
                         }
@@ -855,6 +886,10 @@ struct SlotCard: View {
             Text(r?.name ?? "—").lineLimit(1)
             if let r { Text("\(r.age)").foregroundStyle(.secondary) }
             Spacer()
+            if let r, r.meta > 0 {
+                Text("meta \(String(format: "%.1f", r.meta)) · \(r.metaRating)%")
+                    .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
             if r != nil {
                 Text(String(format: "%.1f", score)).bold().monospacedDigit().foregroundStyle(store.scoreColor(score))
             }

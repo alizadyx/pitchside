@@ -39,14 +39,22 @@ public struct InterestModel: Sendable {
     // Thresholds on the adjusted score.
     static let interested = 0.95, persuadable = 0.89, doubtful = 0.82
 
+    /// Division → the country most of its players come from (a stand-in for the league's country).
+    public let leagueCountry: [String: String]
+
     /// Build from one side (men's or women's) of the database.
     public init(rows: [PlayerRow], meta: ExportMeta) {
         var reps: [String: [Int]] = [:]
+        // A club's league is its first team's: the division of its highest-reputation team.
+        // Youth and B teams play in other divisions. Older scans without team reputation fall back to a vote.
+        var firstTeam: [String: (rep: Int, div: String)] = [:]
         var league: [String: [String: Int]] = [:]
         for r in rows {
             guard let c = r.person.club, !c.isEmpty else { continue }
             reps[c, default: []].append(r.person.rep ?? 0)
-            if let d = r.person.div, !d.isEmpty { league[c, default: [:]][d, default: 0] += 1 }
+            guard let d = r.person.div, !d.isEmpty else { continue }
+            league[c, default: [:]][d, default: 0] += 1
+            if let t = r.person.trep, t > (firstTeam[c]?.rep ?? -1) { firstTeam[c] = (t, d) }
         }
         var clubLevel: [String: Double] = [:]
         for (c, list) in reps {
@@ -54,7 +62,7 @@ public struct InterestModel: Sendable {
             clubLevel[c] = Double(top[top.count / 2])
         }
         var clubLeague: [String: String] = [:]
-        for (c, counts) in league { clubLeague[c] = counts.max { $0.value < $1.value }?.key }
+        for (c, counts) in league { clubLeague[c] = firstTeam[c]?.div ?? counts.max { $0.value < $1.value }?.key }
         var byLeague: [String: [Double]] = [:]
         for (c, d) in clubLeague { if let l = clubLevel[c] { byLeague[d, default: []].append(l) } }
         // A league is as attractive as its upper half.
@@ -64,12 +72,21 @@ public struct InterestModel: Sendable {
             let upper = s.prefix(max(1, s.count / 2))
             leagueLevel[d] = upper.reduce(0, +) / Double(upper.count)
         }
+        var nats: [String: [String: Int]] = [:]
+        for r in rows {
+            guard let c = r.person.club, let d = clubLeague[c], let n = r.person.nat, !n.isEmpty else { continue }
+            nats[d, default: [:]][n, default: 0] += 1
+        }
+        self.leagueCountry = nats.compactMapValues { $0.max { $0.value < $1.value }?.key }
         self.clubLevel = clubLevel
         self.leagueLevel = leagueLevel
         self.clubLeague = clubLeague
         ambitionIdx = meta.personalityKeys.firstIndex(of: "Ambition")
         loyaltyIdx = meta.personalityKeys.firstIndex(of: "Loyalty")
     }
+
+    /// The league a club's first team plays in.
+    public func division(ofClub club: String) -> String? { clubLeague[club] }
 
     /// How attractive a club is: mostly the club itself, partly its league.
     public func pull(_ club: String) -> Double {

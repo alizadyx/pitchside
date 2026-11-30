@@ -303,7 +303,30 @@ public struct SigningCriteria: Sendable, Equatable {
     /// Rank every player given (e.g. your FM shortlist) with no filters at all: no age, budget, interest,
     /// nationality or minimum gain, and players out of position are kept but scored lower.
     public var everyone = false
+    /// Which leagues to sign from, compared with your club's (needs the interest model).
+    public var leagues: LeagueScope = .any
+    /// Include players without a club.
+    public var freeAgents = true
+    /// Division → country, for the "in my country" scopes. The interest model's guess is used where this has no entry.
+    public var leagueCountry: [String: String] = [:]
     public init() {}
+
+    public enum LeagueScope: Int, Sendable, CaseIterable, Identifiable {
+        case any = 0, mineOrBelow, below, mineOrBelowHome, belowHome
+        public var id: Int { rawValue }
+        public var strictlyBelow: Bool { self == .below || self == .belowHome }
+        public var home: Bool { self == .mineOrBelowHome || self == .belowHome }
+        public func title(country: String?) -> String {
+            let c = country ?? "my country"
+            switch self {
+            case .any: return "Any league"
+            case .mineOrBelow: return "My league's level or lower"
+            case .below: return "Leagues below mine"
+            case .mineOrBelowHome: return "\(c): my level or lower"
+            case .belowHome: return "\(c): below my league"
+            }
+        }
+    }
 
     /// Splits "England, Wales" into its names.
     public static func nationalities(from text: String) -> [String] {
@@ -498,6 +521,11 @@ public enum SquadBuilder {
         let posIndex = Dictionary(uniqueKeysWithValues: meta.positionKeys.enumerated().map { ($1, $0) })
         let reader = style.map { _ in TacticsAdvisor.Reader(meta) }
         let baseline = c.forDepth ? (a.backup == nil ? 0 : a.backupScore) : (a.starter == nil ? 0 : a.starterScore)
+        // League scope: your club's league level (and country), from the interest model.
+        let myDiv = model?.division(ofClub: report.club)
+        let myLevel = myDiv.flatMap { model?.leagueLevel[$0] }
+        func country(_ d: String) -> String? { c.leagueCountry[d] ?? model?.leagueCountry[d] }
+        let myCountry = myDiv.flatMap(country)
         var out: [Suggestion] = []
         for r in rows where c.everyone || (r.person.club != report.club && r.person.own != report.club) {
             let fam = familiarity(r, posIdx)
@@ -519,6 +547,14 @@ public enum SquadBuilder {
                 if c.maxValueGbp > 0 { guard let v = r.person.val, v <= c.maxValueGbp else { continue } }
                 if c.maxWageGbp > 0, let w = r.person.wage, w > c.maxWageGbp { continue }
                 if let min = c.minInterest, let i = interest, i.level < min { continue }
+                let owner = r.person.own ?? r.person.club ?? ""      // a loanee's league is his owner's
+                if owner.isEmpty {
+                    guard c.freeAgents else { continue }
+                } else if c.leagues != .any, let model, let myLevel {
+                    guard let d = model.division(ofClub: owner), let l = model.leagueLevel[d] else { continue }
+                    if c.leagues.strictlyBelow ? l >= myLevel - 1e-6 : l > myLevel + 1e-6 { continue }
+                    if c.leagues.home, let home = myCountry, country(d) != home { continue }
+                }
             }
             var sug = Suggestion(row: r, score: score, gain: gain, interest: interest)
             if let style, let reader { sug.style = PresetStyle.lean(style, r, at: a.slot.position, reader: reader) }

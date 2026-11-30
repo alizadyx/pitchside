@@ -19,6 +19,9 @@ extension Store {
         if let s = saveStats {
             c.clauses = s.clauses
             c.clubCountry = saveNames.country(ofClub: s.clubUid, in: s)
+            saveLeagueCountry = saveNames.divisionCountries(in: s)
+        } else {
+            saveLeagueCountry = [:]
         }
         if c.clubCountry == nil {
             // No save: assume the country most of your squad is from is where the club is (good enough for

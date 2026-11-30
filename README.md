@@ -56,7 +56,9 @@ hidden attributes and potential, and plan your squad.
 - **Staff recommendations:** your weakest coaching, scouting and medical areas, with affordable upgrades
   from people whose job fits the area and who'd plausibly join (board members and unpaid roles left out).
 - **Player interest estimate:** how keen each player is likely to be to join your club, graded
-  Interested, Persuadable, Doubtful or Unlikely.
+  Interested, Persuadable, Doubtful or Unlikely. Signings can also be limited to leagues weaker than yours,
+  worldwide or in your own country, with or without free agents. Your own players show Meta and Meta % on
+  the pitch, to compare with the signings.
 - **Growth & regens:** compare scans over time to find the biggest risers and newly generated players.
 - **Compare:** up to three players on a radar chart, attribute by attribute.
 - **Staff search, shortlist** (with CSV copy), **saved searches**, and a **men's/women's/both** switch.

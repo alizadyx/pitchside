@@ -41,6 +41,16 @@ public struct SaveNames: Codable, Sendable, Equatable {
         return names.isEmpty ? nil : names
     }
 
+    /// Division name → the country of the clubs playing in it, from the save's club records.
+    public func divisionCountries(in stats: SaveStats) -> [String: String] {
+        var votes: [String: [String: Int]] = [:]
+        for c in stats.clubs.values {
+            guard let comp = c.competition, let d = competitions[comp], let n = c.nation, let country = nations[n] else { continue }
+            votes[d, default: [:]][country, default: 0] += 1
+        }
+        return votes.compactMapValues { $0.max { $0.value < $1.value }?.key }
+    }
+
     public func country(ofClub uid: Int?, in stats: SaveStats) -> String? {
         uid.flatMap { stats.clubs[$0]?.nation }.flatMap { nations[$0] }
     }

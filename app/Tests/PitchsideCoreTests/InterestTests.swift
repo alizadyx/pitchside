@@ -57,4 +57,50 @@ final class InterestTests: XCTestCase {
         XCTAssertFalse(keen.contains { $0.row.name.hasPrefix("Giant ") })
         XCTAssertTrue(keen.allSatisfy { ($0.interest?.level ?? .unlikely) >= .persuadable })
     }
+
+    func testLeagueScopeAndFreeAgents() {
+        var t = Factory()
+        var people: [Person] = []
+        func club(_ name: String, _ div: String, _ nat: String, _ level: UInt8, _ rep: Int) {
+            for i in 0..<16 {
+                var p = t.make("\(name) \(i)", club: name, pos: ["MC"], level: level, rep: rep)
+                p.div = div; p.nat = nat; p.trep = rep
+                people.append(p)
+            }
+        }
+        club("Home FC", "National League", "England", 10, 3000)
+        club("Rival FC", "National League", "England", 13, 3000)
+        club("South FC", "National League South", "England", 13, 1500)
+        club("Abroad FC", "Foreign League", "Spain", 13, 1000)
+        club("Giant FC", "Premier League", "England", 13, 8000)
+        // A youth side of the giant in a weak youth league still counts as the giant's league.
+        var kid = t.make("Giant Kid", club: "Giant FC", pos: ["MC"], level: 13, age: 19, rep: 500)
+        kid.div = "U21 League"; kid.nat = "England"; kid.trep = 400
+        people.append(kid)
+        var loanee = t.make("Loanee", club: "South FC", pos: ["MC"], level: 13, rep: 900)
+        loanee.own = "Giant FC"; loanee.div = "National League South"; loanee.nat = "England"
+        people.append(loanee)
+        var free = t.make("Free Man", club: nil, pos: ["MC"], level: 13, rep: 900)
+        free.nat = "England"
+        people.append(free)
+        let rows = RowBuilder.players(people, meta: meta, reference: Ages.date("2026-07-13")!, shortlist: [],
+                                      growth: [:], previousIds: nil)
+        let m = InterestModel(rows: rows, meta: meta)
+        XCTAssertEqual(m.division(ofClub: "Giant FC"), "Premier League")
+        XCTAssertEqual(m.leagueCountry["Foreign League"], "Spain")
+        let report = SquadBuilder.analyse(club: "Home FC", formation: Formation(name: "one", slots: [Slot("CM", "MC", "CM")]),
+                                          rows: rows, meta: meta, season: 2026)
+        func names(_ scope: SigningCriteria.LeagueScope, free: Bool = true) -> Set<String> {
+            var c = SigningCriteria()
+            c.minGain = 0.1; c.maxAge = 40; c.leagues = scope; c.freeAgents = free
+            let s = SquadBuilder.suggestions(for: report.slots[0], report: report, rows: rows, meta: meta, criteria: c,
+                                             interest: m, season: 2026, limit: 0)
+            return Set(s.map { $0.row.name.components(separatedBy: " ").first! })
+        }
+        XCTAssertEqual(names(.any), ["Rival", "South", "Abroad", "Giant", "Loanee", "Free"])
+        XCTAssertEqual(names(.mineOrBelow), ["Rival", "South", "Abroad", "Free"])
+        XCTAssertEqual(names(.below), ["South", "Abroad", "Free"])
+        XCTAssertEqual(names(.belowHome), ["South", "Free"])
+        XCTAssertEqual(names(.belowHome, free: false), ["South"])
+    }
 }

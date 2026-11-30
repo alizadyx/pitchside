@@ -58,6 +58,8 @@ final class Store {
 
     /// Names for the save's nationality and league ids, learned from scans.
     var saveNames = SaveNames.load()
+    /// Division → country from the imported save (the signing league filter's "my country").
+    var saveLeagueCountry: [String: String] = [:]
 
 
 
@@ -204,6 +206,19 @@ final class Store {
     var signNationality: String = UserDefaults.standard.string(forKey: "signNationality") ?? "" {
         didSet { UserDefaults.standard.set(signNationality, forKey: "signNationality"); refreshSuggestions() }
     }
+    /// Which leagues signings may come from, compared with your club's (SigningCriteria.LeagueScope).
+    var signLeagues: Int = UserDefaults.standard.integer(forKey: "signLeagues") {
+        didSet { UserDefaults.standard.set(signLeagues, forKey: "signLeagues"); refreshSuggestions() }
+    }
+    /// Include free agents in signings.
+    var signFreeAgents: Bool = UserDefaults.standard.object(forKey: "signFreeAgents") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(signFreeAgents, forKey: "signFreeAgents"); refreshSuggestions() }
+    }
+    /// Your club's league and the country it's in, for the league filter's labels.
+    var myLeague: (division: String, country: String?)? {
+        guard let m = interestModel, let d = m.division(ofClub: myClub) else { return nil }
+        return (d, saveLeagueCountry[d] ?? m.leagueCountry[d])
+    }
     /// The signings table's sort; empty keeps the default order (biggest gain, then younger and cheaper).
     var signingSort: [KeyPathComparator<SquadBuilder.Suggestion>] = [] {
         didSet { if !signingSort.isEmpty { suggestions.sort(using: signingSort) } }
@@ -219,6 +234,9 @@ final class Store {
         c.forDepth = signForDepth
         c.nationalities = SigningCriteria.nationalities(from: signNationality)
         c.knownNations = Set(nations.map { $0.lowercased() })
+        c.leagues = SigningCriteria.LeagueScope(rawValue: signLeagues) ?? .any
+        c.freeAgents = signFreeAgents
+        c.leagueCountry = saveLeagueCountry
         return c
     }
     var squadReport: SquadReport?

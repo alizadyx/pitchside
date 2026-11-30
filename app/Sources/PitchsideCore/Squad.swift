@@ -307,6 +307,8 @@ public struct SigningCriteria: Sendable, Equatable {
     public var leagues: LeagueScope = .any
     /// Include players without a club.
     public var freeAgents = true
+    /// Only players FM's own "Player's interest" filter would likely list (replaces minInterest while on).
+    public var fmInterest: FMInterest = .off
     /// Division → country, for the "in my country" scopes. The interest model's guess is used where this has no entry.
     public var leagueCountry: [String: String] = [:]
     public init() {}
@@ -486,6 +488,8 @@ public enum SquadBuilder {
         public let score: Double
         public let gain: Double
         public var interest: InterestAssessment? = nil
+        /// With the FM interest filter on: how he'd likely join.
+        public var fmRoute: FMInterest.Route? = nil
         /// How well his attributes suit the target style's instructions at this position (signed); nil without a target.
         public var style: Double? = nil
         /// Ranking value with a target style: role gain plus half the style lean.
@@ -526,6 +530,7 @@ public enum SquadBuilder {
         let myLevel = myDiv.flatMap { model?.leagueLevel[$0] }
         func country(_ d: String) -> String? { c.leagueCountry[d] ?? model?.leagueCountry[d] }
         let myCountry = myDiv.flatMap(country)
+        let xiCA = FMInterest.startersCA(report)
         var out: [Suggestion] = []
         for r in rows where c.everyone || (r.person.club != report.club && r.person.own != report.club) {
             let fam = familiarity(r, posIdx)
@@ -542,11 +547,17 @@ public enum SquadBuilder {
             }
             let gain = score - baseline
             let interest = model?.assess(r, joining: report.club, season: season)
+            var route: FMInterest.Route? = nil
+            if !c.everyone, c.fmInterest != .off, let model {
+                guard let rt = FMInterest.route(r, xiCA: xiCA, myDivision: myDiv, model: model, countryOf: country,
+                                                loans: c.fmInterest == .transferOrLoan) else { continue }
+                route = rt
+            }
             if !c.everyone {
                 guard gain >= c.minGain else { continue }
                 if c.maxValueGbp > 0 { guard let v = r.person.val, v <= c.maxValueGbp else { continue } }
                 if c.maxWageGbp > 0, let w = r.person.wage, w > c.maxWageGbp { continue }
-                if let min = c.minInterest, let i = interest, i.level < min { continue }
+                if c.fmInterest == .off, let min = c.minInterest, let i = interest, i.level < min { continue }
                 let owner = r.person.own ?? r.person.club ?? ""      // a loanee's league is his owner's
                 if owner.isEmpty {
                     guard c.freeAgents else { continue }
@@ -557,6 +568,7 @@ public enum SquadBuilder {
                 }
             }
             var sug = Suggestion(row: r, score: score, gain: gain, interest: interest)
+            sug.fmRoute = route
             if let style, let reader { sug.style = PresetStyle.lean(style, r, at: a.slot.position, reader: reader) }
             out.append(sug)
         }

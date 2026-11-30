@@ -183,6 +183,11 @@ struct SquadView: View {
                         NumberField(value: $store.signLimit, width: 56, zeroIsAny: true)
                     }
                     .help("Most signings to list, best first (empty or 0: all of them; thousands can be slow to sort)")
+                    Picker("FM interest", selection: $store.signFMInterest) {
+                        ForEach(FMInterest.allCases) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .fixedSize()
+                    .help("Like FM's own Player's interest filter. Rules learned from that filter in a real save: what counts is how good he is next to your starters and where he plays. Free agents from your country up to about your starters' level, weaker-league players below it, and on loan 18–21-year-olds at clubs up to about one division above you. Replaces Willing to join while on.")
                     Picker("Willing to join", selection: $store.minInterest) {
                         Text("Anyone").tag(0)
                         Text("Doubtful or better").tag(1)
@@ -190,6 +195,7 @@ struct SquadView: View {
                         Text("Interested only").tag(3)
                     }
                     .fixedSize()
+                    .disabled(store.signFMInterest != 0)
                     .help("Estimated from club and league size, the player's fame, ambition, loyalty, age, contract and transfer status. FM itself doesn't store this, so treat it as a guide.")
                     Picker("Leagues", selection: $store.signLeagues) {
                         ForEach(SigningCriteria.LeagueScope.allCases) { scope in
@@ -442,7 +448,7 @@ struct SquadView: View {
                 .width(min: 40, ideal: 46, max: 54).customizationID("gain")
                 TableColumn("CA/PA", value: \.ca) { s in Text("\(s.row.ca)/\(s.row.pa)").monospacedDigit() }.width(min: 54, ideal: 60, max: 70).customizationID("ca-pa")
                 TableColumn("Interest", value: \.interestRank) { s in
-                    InterestBadge(a: s.interest)
+                    if store.signFMInterest != 0, let r = s.fmRoute { FMRouteBadge(route: r) } else { InterestBadge(a: s.interest) }
                 }
                 .width(min: 70, ideal: 92, max: 110).customizationID("interest")
                 TableColumn("Value · Wage", value: \.valueSort) { s in
@@ -493,6 +499,11 @@ extension SquadView {
                                     HStack(spacing: 4) {
                                         Text(u.slot.label).font(.caption.weight(.bold))
                                         Text(String(format: "+%.1f", u.suggestion.gain)).font(.caption.bold()).foregroundStyle(Theme.good)
+                                        if let r = u.suggestion.fmRoute {
+                                            Text(r.label).font(.caption2.weight(.semibold))
+                                                .foregroundStyle(r == .transfer ? Theme.good : r == .loan ? Theme.accent : Theme.warn)
+                                                .help(r.help)
+                                        }
                                     }
                                     Text(u.suggestion.row.name).font(.callout).lineLimit(1)
                                     Text(u.suggestion.row.club.isEmpty ? "Free agent" : u.suggestion.row.club)
@@ -1133,6 +1144,21 @@ struct BarRow: View {
             }
         }
         .frame(height: 20)
+    }
+}
+
+/// How a player would likely join with the FM interest filter on: Transfer, Transfer? or Loan.
+struct FMRouteBadge: View {
+    let route: FMInterest.Route
+
+    var body: some View {
+        let colour: Color = route == .transfer ? Theme.good : route == .loan ? Theme.accent : Theme.warn
+        Text(route.label)
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(colour.opacity(0.15), in: Capsule())
+            .foregroundStyle(colour)
+            .help(route.help)
     }
 }
 

@@ -103,4 +103,68 @@ final class InterestTests: XCTestCase {
         XCTAssertEqual(names(.belowHome), ["South", "Free"])
         XCTAssertEqual(names(.belowHome, free: false), ["South"])
     }
+
+    func testFMInterestRoutes() {
+        var t = Factory()
+        var people: [Person] = []
+        func club(_ name: String, _ div: String, _ nat: String, _ level: UInt8, _ rep: Int) {
+            for i in 0..<16 {
+                var p = t.make("\(name) \(i)", club: name, pos: ["MC"], level: level, rep: rep)
+                p.div = div; p.nat = nat; p.trep = rep
+                people.append(p)
+            }
+        }
+        // Home starters: level 11 → CA 77.
+        club("Home FC", "League Two", "England", 11, 4400)
+        club("Rival FC", "League Two", "England", 11, 4400)
+        club("Lower FC", "National League", "England", 9, 3500)
+        club("Big FC", "League One", "England", 13, 5300)
+        club("Giant FC", "Premier League", "England", 13, 8000)
+        club("Abroad FC", "Foreign League", "Spain", 9, 1000)
+        func add(_ n: String, club: String?, level: UInt8, age: Int, div: String? = nil, nat: String = "England",
+                 own: String? = nil) {
+            var p = t.make(n, club: club, pos: ["MC"], level: level, age: age, rep: 2000)
+            p.div = div; p.nat = nat; p.own = own; p.trep = 100
+            people.append(p)
+        }
+        add("FA weak", club: nil, level: 10, age: 25)                 // CA 70: transfer
+        add("FA level", club: nil, level: 11, age: 25)                // CA 77: maybe
+        add("FA strong", club: nil, level: 13, age: 25)               // CA 91: no
+        add("FA foreign", club: nil, level: 10, age: 25, nat: "Spain") // not from your country: no
+        add("Lower weak", club: "Lower FC", level: 10, age: 24, div: "National League")   // maybe
+        add("Lower good", club: "Lower FC", level: 12, age: 24, div: "National League")   // too good: no
+        add("Big kid", club: "Big FC", level: 12, age: 19, div: "League One")             // loan
+        add("Big senior", club: "Big FC", level: 12, age: 27, div: "League One")          // no
+        add("Giant kid", club: "Giant FC", level: 12, age: 19, div: "Premier League")     // club too big: no
+        add("Out on loan", club: "Lower FC", level: 10, age: 20, div: "National League", own: "Big FC")
+        let rows = RowBuilder.players(people, meta: meta, reference: Ages.date("2026-07-13")!, shortlist: [],
+                                      growth: [:], previousIds: nil)
+        let m = InterestModel(rows: rows, meta: meta)
+        let report = SquadBuilder.analyse(club: "Home FC", formation: Formation(name: "one", slots: [Slot("CM", "MC", "CM")]),
+                                          rows: rows, meta: meta, season: 2026)
+        XCTAssertEqual(FMInterest.startersCA(report), 77)
+        func route(_ n: String, loans: Bool) -> FMInterest.Route? {
+            FMInterest.route(rows.first { $0.name == n }!, xiCA: 77, myDivision: "League Two", model: m,
+                             countryOf: { m.leagueCountry[$0] }, loans: loans)
+        }
+        XCTAssertEqual(route("FA weak", loans: false), .transfer)
+        XCTAssertEqual(route("FA level", loans: false), .maybeTransfer)
+        XCTAssertNil(route("FA strong", loans: true))
+        XCTAssertNil(route("FA foreign", loans: true))
+        XCTAssertEqual(route("Lower weak", loans: false), .maybeTransfer)
+        XCTAssertNil(route("Lower good", loans: true))
+        XCTAssertNil(route("Big kid", loans: false))
+        XCTAssertEqual(route("Big kid", loans: true), .loan)
+        XCTAssertNil(route("Big senior", loans: true))
+        XCTAssertNil(route("Giant kid", loans: true))
+        XCTAssertNil(route("Out on loan", loans: true))
+        // The filter in the signings list: transfer or loan finds the loanee, and ignores Willing to join.
+        var c = SigningCriteria()
+        c.minGain = -20; c.maxAge = 40; c.fmInterest = .transferOrLoan; c.minInterest = .interested
+        let s = SquadBuilder.suggestions(for: report.slots[0], report: report, rows: rows, meta: meta, criteria: c,
+                                         interest: m, season: 2026, limit: 0)
+        XCTAssertEqual(Set(s.map(\.row.name).filter { !$0.hasPrefix("Lower FC") }), ["FA weak", "FA level", "Lower weak", "Big kid"])
+        XCTAssertTrue(s.filter { $0.row.name.hasPrefix("Lower FC") }.allSatisfy { $0.fmRoute == .maybeTransfer })
+        XCTAssertEqual(s.first { $0.row.name == "Big kid" }?.fmRoute, .loan)
+    }
 }

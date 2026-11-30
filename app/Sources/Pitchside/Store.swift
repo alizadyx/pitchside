@@ -210,6 +210,10 @@ final class Store {
     var signLeagues: Int = UserDefaults.standard.integer(forKey: "signLeagues") {
         didSet { UserDefaults.standard.set(signLeagues, forKey: "signLeagues"); refreshSuggestions() }
     }
+    /// FM's "Player's interest" filter, approximated (FMInterest): 0 off, 1 transfer only, 2 transfer or loan.
+    var signFMInterest: Int = UserDefaults.standard.integer(forKey: "signFMInterest") {
+        didSet { UserDefaults.standard.set(signFMInterest, forKey: "signFMInterest"); refreshSuggestions() }
+    }
     /// Include free agents in signings.
     var signFreeAgents: Bool = UserDefaults.standard.object(forKey: "signFreeAgents") as? Bool ?? true {
         didSet { UserDefaults.standard.set(signFreeAgents, forKey: "signFreeAgents"); refreshSuggestions() }
@@ -236,6 +240,7 @@ final class Store {
         c.knownNations = Set(nations.map { $0.lowercased() })
         c.leagues = SigningCriteria.LeagueScope(rawValue: signLeagues) ?? .any
         c.freeAgents = signFreeAgents
+        c.fmInterest = FMInterest(rawValue: signFMInterest) ?? .off
         c.leagueCountry = saveLeagueCountry
         return c
     }

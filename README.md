@@ -56,7 +56,9 @@ hidden attributes and potential, and plan your squad.
 - **Staff recommendations:** your weakest coaching, scouting and medical areas, with affordable upgrades
   from people whose job fits the area and who'd plausibly join (board members and unpaid roles left out).
 - **Player interest estimate:** how keen each player is likely to be to join your club, graded
-  Interested, Persuadable, Doubtful or Unlikely. Signings can also be limited to leagues weaker than yours,
+  Interested, Persuadable, Doubtful or Unlikely. An **FM interest** filter (Transfer only / Transfer or loan)
+  mimics FM's own Player's interest filter instead, using rules learned from it: ability next to your starters
+  and where the player plays decide it, and young players at bigger clubs come on loan. Signings can also be limited to leagues weaker than yours,
   worldwide or in your own country, with or without free agents. Your own players show Meta and Meta % on
   the pitch, to compare with the signings.
 - **Growth & regens:** compare scans over time to find the biggest risers and newly generated players.

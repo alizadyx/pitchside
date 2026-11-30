@@ -472,7 +472,7 @@ private struct FixturesTab: View {
 private struct ScoutingTab: View {
     @Environment(Store.self) private var store
     @Binding var selection: UInt32?
-    @State private var groupRaw = ""
+    @AppStorage("upgradeGroup") private var groupRaw = ""
 
     var body: some View {
         let division = store.squadRows.first { !$0.division.isEmpty }?.division ?? ""

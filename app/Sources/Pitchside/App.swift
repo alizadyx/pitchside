@@ -194,6 +194,9 @@ struct ContentView: View {
         .sheet(isPresented: $store.showCompare) {
             CompareView().environment(store).preferredColorScheme(.light)
         }
+        .onChange(of: store.navigate) { _, target in
+            if let target { section = target; store.navigate = nil }
+        }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Show", selection: $store.genderFilter) {

@@ -13,6 +13,7 @@ struct PresetsPane: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         summary(pf)
+                        if let e = store.presetEffect[pf.id] { EffectivenessCard(fit: pf, effect: e) }
                         TacticsPitch(fit: pf.fit, scale: store.squadScale).frame(maxWidth: 560).frame(maxWidth: .infinity)
                         picksTable(pf)
                         if let r = pf.style { demands(pf.preset.style, r) }
@@ -29,7 +30,7 @@ struct PresetsPane: View {
 
     /// The score the list is ranked by, as shown.
     private func shownScore(_ f: TacticsAdvisor.PresetFit) -> Double {
-        switch store.presetSort { case 1: f.styleScore; case 2: f.combined; default: f.fit.level }
+        switch store.presetSort { case 1: f.styleScore; case 2: f.combined; case 3: store.presetEffect[f.id]?.total ?? 0; default: f.fit.level }
     }
 
     private var list: some View {
@@ -47,9 +48,10 @@ struct PresetsPane: View {
                     Text("Roles").tag(0)
                     Text("Style fit").tag(1)
                     Text("Both").tag(2)
+                    Text("Effective").tag(3)
                 }
                 .pickerStyle(.segmented)
-                .help("Roles: how well your best XI plays the preset's roles. Style fit: whether your players' strengths lean towards what the style asks. Both: roles level plus half the style lean.")
+                .help("Roles: how well your best XI plays the preset's roles. Style fit: whether your players' strengths lean towards what the style asks. Both: roles level plus half the style lean. Effective: one 0–100 rating from roles, style, depth and, with an imported save, whether your matches show the style's traits.")
             }
             .padding(8)
             List(selection: Binding(get: { store.presetFit?.id }, set: { store.presetChoice = $0 })) {
@@ -67,6 +69,11 @@ struct PresetsPane: View {
                             Text(String(format: "%+.1f", f.styleScore)).bold(store.presetSort != 0).monospacedDigit()
                                 .foregroundStyle(leanColor(f.styleScore))
                                 .frame(minWidth: 30, alignment: .trailing)
+                            if let e = store.presetEffect[f.id] {
+                                Text("\(Int(e.total.rounded()))").bold(store.presetSort == 3).monospacedDigit()
+                                    .foregroundStyle(PercentileColor.color(e.total))
+                                    .frame(minWidth: 26, alignment: .trailing)
+                            }
                             Image(systemName: "crown.fill").foregroundStyle(f.id == best?.id ? Theme.gold : .clear)
                                 .help(f.id == best?.id ? "Best preset for your squad by the chosen ranking" : "")
                         }
@@ -80,6 +87,8 @@ struct PresetsPane: View {
                             .help("XI level (1–20): average score of the best eleven in this preset's roles")
                         Text("Style").frame(minWidth: 30, alignment: .trailing)
                             .help("Style fit: + this style leans on your players' strengths more than your average preset does, − less. 0 = average for your squad.")
+                        Text("Eff.").frame(minWidth: 26, alignment: .trailing)
+                            .help("Effectiveness 0–100: roles, style fit, depth and (with an imported save) whether your matches show the style's traits")
                         Image(systemName: "crown.fill").foregroundStyle(.clear)
                     }
                 }
@@ -240,6 +249,122 @@ struct PresetsPane: View {
                 .font(.callout)
             }
             if items.isEmpty { Text("All standard").font(.callout).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+/// One preset's effectiveness: the rating and its parts, what holds it back, the signing that would
+/// help most, and how it compares with your top three.
+struct EffectivenessCard: View {
+    @Environment(Store.self) private var store
+    let fit: TacticsAdvisor.PresetFit
+    let effect: PresetEffectiveness
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Effectiveness").font(.headline)
+                Text("\(Int(effect.total.rounded()))").font(.title2.weight(.bold)).foregroundStyle(PercentileColor.color(effect.total))
+                Text("/ 100").foregroundStyle(.secondary)
+                Spacer()
+                let rank = rankByEffect.firstIndex { $0.id == fit.id }.map { $0 + 1 } ?? 0
+                Text("\(ordinal(rank)) of \(rankByEffect.count) presets").foregroundStyle(.secondary)
+            }
+            VStack(spacing: 5) {
+                part("Roles", effect.roles, "How close this preset's XI level is to your best preset's (45% of the rating)")
+                part("Style fit", effect.style, "Whether your players lean towards what the style asks; 50 is your average (20%)")
+                part("Depth", effect.depth, "Back-ups against starters (15%)")
+                if let ev = effect.evidence {
+                    part("Your matches", ev, "Whether your team's numbers against the league show the style's traits (20%)")
+                } else {
+                    HStack {
+                        Text("Your matches").font(.callout).frame(width: 110, alignment: .leading)
+                        Text("Import your save to include how your team actually plays.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if !effect.evidenceNotes.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(effect.evidenceNotes, id: \.self) { n in
+                        Text(n).font(.callout).foregroundStyle(n.hasPrefix("Your matches point") ? Theme.warn : Theme.good)
+                    }
+                }
+            }
+            if !effect.holdingBack.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("What holds it back").font(.subheadline.weight(.semibold))
+                    ForEach(effect.holdingBack, id: \.self) { t in
+                        Label(t, systemImage: "minus.circle").font(.callout).foregroundStyle(Theme.ink)
+                    }
+                }
+            }
+            if let s = effect.signing {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Signing that would help most").font(.subheadline.weight(.semibold))
+                    Text(s.text).font(.callout)
+                    if let g = PositionGroup.of(position: s.position), store.saveStats != nil {
+                        Button {
+                            UserDefaults.standard.set("Scouting", forKey: "analysisTab")
+                            UserDefaults.standard.set(g.rawValue, forKey: "upgradeGroup")
+                            store.navigate = .analysis
+                        } label: {
+                            Label("Find \(g.rawValue.lowercased()) who would do it", systemImage: "magnifyingglass")
+                        }
+                    }
+                }
+            }
+            compareTop3
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fmCard()
+    }
+
+    private var rankByEffect: [TacticsAdvisor.PresetFit] {
+        store.presetFits.sorted { (store.presetEffect[$0.id]?.total ?? 0) > (store.presetEffect[$1.id]?.total ?? 0) }
+    }
+
+    private func part(_ title: String, _ v: Double, _ help: String) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.callout).frame(width: 110, alignment: .leading)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.12))
+                    Capsule().fill(PercentileColor.color(v)).frame(width: max(4, g.size.width * v / 100))
+                }
+            }
+            .frame(height: 8)
+            Text("\(Int(v.rounded()))").monospacedDigit().frame(width: 28, alignment: .trailing)
+        }
+        .help(help)
+    }
+
+    /// Your three most effective presets side by side.
+    private var compareTop3: some View {
+        let top = Array(rankByEffect.prefix(3))
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Your three most effective presets").font(.subheadline.weight(.semibold))
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                GridRow {
+                    ForEach(["Preset", "Rating", "Roles", "Style", "Depth", "Matches", "XI level"], id: \.self) {
+                        Text($0).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                ForEach(top) { f in
+                    let e = store.presetEffect[f.id]
+                    GridRow {
+                        Button("\(f.preset.style) · \(f.preset.name)") { store.presetChoice = f.id }
+                            .buttonStyle(.plain).lineLimit(1).fontWeight(f.id == fit.id ? .semibold : .regular)
+                        Text(e.map { "\(Int($0.total.rounded()))" } ?? "—").monospacedDigit().fontWeight(.semibold)
+                            .foregroundStyle(e.map { PercentileColor.color($0.total) } ?? Color.secondary)
+                        Text(e.map { "\(Int($0.roles.rounded()))" } ?? "—").monospacedDigit()
+                        Text(e.map { "\(Int($0.style.rounded()))" } ?? "—").monospacedDigit()
+                        Text(e.map { "\(Int($0.depth.rounded()))" } ?? "—").monospacedDigit()
+                        Text(e?.evidence.map { "\(Int($0.rounded()))" } ?? "—").monospacedDigit()
+                        Text(String(format: "%.1f", f.fit.level)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .font(.callout)
+                }
+            }
         }
     }
 }

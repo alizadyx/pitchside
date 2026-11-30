@@ -347,6 +347,21 @@ final class Store {
     private(set) var tacticsFits: [TacticsAdvisor.FormationFit] = []
     /// Every FM27 preset (style + IP/OOP shapes) fitted to the squad, best first.
     private(set) var presetFits: [TacticsAdvisor.PresetFit] = []
+    /// Effectiveness rating per preset id (roles, style, depth and, with a save, match evidence).
+    private(set) var presetEffect: [String: PresetEffectiveness] = [:]
+    private var teamPercentiles: (key: String, value: [String: Double]?)?
+    /// Asks the window to open a sidebar section (set by buttons that jump elsewhere).
+    var navigate: SidebarItem?
+
+    func refreshEffectiveness() {
+        var team: [String: Double]?
+        if let s = saveStats {
+            let key = s.exportedAt ?? s.file
+            if teamPercentiles?.key != key { teamPercentiles = (key, Effectiveness.teamPercentiles(s)) }
+            team = teamPercentiles?.value
+        }
+        presetEffect = Effectiveness.rate(presetFits, team: team)
+    }
     var presetChoice: String?
     var presetStyle = ""
     /// 0 by roles, 1 by style fit, 2 both.
@@ -355,6 +370,7 @@ final class Store {
         switch presetSort {
         case 1: return f.styleScore
         case 2: return f.combined
+        case 3: return presetEffect[f.id]?.total ?? 0
         default: return f.fit.level - 0.4 * Double(f.fit.outOfPosition) + 0.1 * f.fit.depth
         }
     }
@@ -495,6 +511,7 @@ final class Store {
     /// A new save import: learn names, add second nationalities, rebuild the league tables.
     func saveStatsChanged() {
         learnSaveNames()
+        refreshEffectiveness()
         if lastFile != nil { rebuildRows() } else { rebuildLeague() }
     }
 
@@ -1145,6 +1162,7 @@ final class Store {
             tacticsFits = []; presetFits = []; targetFit = nil; tacticsSetPieces = nil; tacticsInstructions = nil; return
         }
         presetFits = TacticsAdvisor.rankPresets(squad: report.squad, meta: meta)
+        refreshEffectiveness()
         targetFit = targetPreset.flatMap { t in presetFits.first { $0.id == t.id } }
         let shapes = Formations.presets + customFormations.filter { c in !Formations.presets.contains { $0.name == c.name } }
         tacticsFits = TacticsAdvisor.rankFormations(shapes, squad: report.squad, meta: meta)

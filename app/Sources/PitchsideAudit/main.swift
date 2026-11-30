@@ -55,6 +55,7 @@ if args.count >= 3, args[1] == "league" {
                 let o = a.clubId(named: f.opponent)
                 print(" next", f.date, f.opponent, f.home ? "H" : "A", o.flatMap { a.difficulty(opponent: $0, mine: me, home: f.home) } as Any)
             }
+            print("team percentiles for effectiveness:", Effectiveness.teamPercentiles(s)?.sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value))" } ?? [])
             print("form", a.form(me, last: 5).map { "\($0.opponent) \($0.goalsFor)-\($0.goalsAgainst) xG \($0.xgFor)-\($0.xgAgainst)" })
         }
     } catch { print("failed: \(error)"); exit(1) }

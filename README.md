@@ -187,6 +187,10 @@ Patches can move data around in memory. If a scan finds very few players, or val
   gaps, reliance on one player, age and ability of each club's regulars, fixture difficulty with a rotation tip,
   an upgrade finder for your weakest position and a breakout watch. Results are complete; xG uses the matches
   the save kept team stats for.
+- **Preset effectiveness** (Tactics & squad → Presets): a 0–100 rating per FM27 preset from role fit (45%), style
+  fit (20%), depth (15%) and, with an imported save, whether your matches show the style's traits (20%); what holds
+  each preset back, the signing that would lift it most (with a jump to the Upgrade finder) and your top three side
+  by side. The existing Roles / Style / Both rankings are unchanged; Effective is an extra sort.
 - **Home** shows your next match and recent results (from the imported save), squad fitness (from the last scan),
   standouts and shortlist alerts. Fixtures are as fresh as your last import.
 - **Tactics advice comes from attributes only.** It doesn't know your opponents, your players' morale or

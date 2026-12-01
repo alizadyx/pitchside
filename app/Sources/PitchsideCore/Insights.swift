@@ -255,6 +255,22 @@ public enum StaffAdvisor {
             .contains { j.contains($0) }
     }
 
+    /// Does someone with this job at your club actually do the area's work? Stricter than `fits`, which is about
+    /// who could be hired into it: set pieces need a set-piece coach, youth development needs youth staff, first-team
+    /// coaching leaves youth staff out, and the manager (you) never counts.
+    public static func holds(_ rawJob: String, _ area: Area) -> Bool {
+        let j = jobTitle(rawJob).lowercased()
+        guard !j.isEmpty, !isBoard(j), j != "manager" else { return false }
+        let youth = ["youth", "under-", "under ", "u18", "u19", "u21", "u23", "academy"].contains { j.contains($0) }
+        switch area.group {
+        case .assistant: return j.contains("assistant manager")
+        case .setPieces: return j.contains("set piece")
+        case .youth: return youth
+        case .coaching: return fits(rawJob, .coaching) && !youth
+        default: return fits(rawJob, area.group)
+        }
+    }
+
     public static func fits(_ rawJob: String, _ g: JobGroup) -> Bool {
         let j = jobTitle(rawJob).lowercased()
         guard !j.isEmpty, !isBoard(j) else { return false }
@@ -328,12 +344,8 @@ public enum StaffAdvisor {
         let mine = staff.filter { $0.person.club == club }
         var out: [String: (row: StaffRow, score: Double)] = [:]
         for area in areas {
-            // Your current assistant is whoever holds the job, not every coach who could do it.
-            // The Manager is you, not one of your coaches.
-            let holders = mine.filter {
-                area.group == .assistant ? $0.job.lowercased().contains("assistant manager")
-                    : $0.job.lowercased() != "manager" && fits($0.job, area.group)
-            }
+            // Only whoever does the job now: e.g. no set-piece coach means no set-piece score.
+            let holders = mine.filter { holds($0.job, area) }
             let scored = holders.compactMap { r in score(r, area, meta).map { (r, $0) } }
             if let b = scored.max(by: { $0.1 < $1.1 }) { out[area.title] = (b.0, b.1) }
         }
@@ -362,7 +374,7 @@ public enum StaffAdvisor {
         }
         let advice: [Advice] = areas.compactMap { area in
             guard area.keys.allSatisfy({ meta.staffAttrKeys.contains($0) }) else { return nil }
-            let scored = mine.filter { fits($0.job, area.group) }.compactMap { r in score(r, area, meta).map { (r, $0) } }
+            let scored = mine.filter { holds($0.job, area) }.compactMap { r in score(r, area, meta).map { (r, $0) } }
             let best = scored.max { $0.1 < $1.1 }
             let floor = (best?.1 ?? 0) + 2
             var cands: [Candidate] = []

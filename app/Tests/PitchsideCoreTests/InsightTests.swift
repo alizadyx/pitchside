@@ -226,4 +226,34 @@ final class InsightTests: XCTestCase {
         g = StaffFilter(); g.freeAgentsOnly = true
         XCTAssertEqual(Set(Filtering.apply(g, to: staff, meta: meta).map(\.name)), ["Famous Free", "Local Free"])
     }
+
+    func testYourStaffOnlyCountsWhoDoesTheJob() {
+        func person(_ id: UInt32, _ name: String, _ job: String) -> Person {
+            var p = Person(id: id, n: name, ca: 100, pa: 100); p.club = "Home FC"; p.s = [12, 12, 12, 12]
+            p.wage = 300; p.dob = "1980-01-01"; p.job = job
+            return p
+        }
+        let staff = RowBuilder.staff([
+            person(1, "Assistant", "Assistant Manager"),
+            person(2, "Boss", "Manager"),
+            person(3, "Youth Head", "Head of Youth Development"),
+            person(4, "U18 Coach", "Under-18s Coach"),
+        ], reference: Ages.date("2026-07-13")!)
+        let area = { (t: String) in StaffAdvisor.areas.first { $0.title == t }! }
+        // No set-piece coach: your assistant can coach set pieces, but nobody does the job now.
+        XCTAssertFalse(StaffAdvisor.holds("Assistant Manager", area("Set pieces")))
+        XCTAssertTrue(StaffAdvisor.holds("Set Piece Coach", area("Set pieces")))
+        XCTAssertTrue(StaffAdvisor.fits("Assistant Manager", .setPieces), "but he could still be hired as one")
+        // Youth development is youth staff, not the first-team assistant; first-team coaching leaves youth staff out.
+        XCTAssertTrue(StaffAdvisor.holds("Head of Youth Development", area("Youth development")))
+        XCTAssertFalse(StaffAdvisor.holds("Assistant Manager", area("Youth development")))
+        XCTAssertFalse(StaffAdvisor.holds("Under-18s Coach", area("Attacking coaching")))
+        XCTAssertTrue(StaffAdvisor.holds("Assistant Manager", area("Attacking coaching")))
+        XCTAssertFalse(StaffAdvisor.holds("Manager", area("Attacking coaching")), "the manager is you")
+        let bests = StaffAdvisor.clubBests(club: "Home FC", staff: staff, meta: meta)
+        XCTAssertNil(bests["Set pieces"])
+        XCTAssertEqual(bests["Attacking coaching"]?.row.name, "Assistant")
+        let advice = StaffAdvisor.advise(club: "Home FC", staff: staff, meta: meta)
+        XCTAssertNil(advice.first { $0.area.title == "Set pieces" }?.best, "the advice agrees with the labels")
+    }
 }

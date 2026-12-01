@@ -305,6 +305,8 @@ public final class NativeScanner {
         44: "Chief Scout", 45: "Player/Chief Scout", 46: "Doctor", 48: "Sports Scientist", 49: "Player/Youth Coach", 50: "Head Physio",
         52: "U19 Manager", 54: "First-Team Coach", 64: "Head of Youth Development", 65: "Player/Head of Youth", 66: "Owner",
         70: "President", 86: "Loan Manager", 88: "Technical Director", 144: "Caretaker Manager",
+        // FM27's analysts (identified from their attributes: Analysing Data is their best by far).
+        58: "Head of Data Analysis", 60: "Data Analyst", 62: "Data Analyst",
     ]
 
     /// Injury lists: holder -> std::vector of injury pointers -> start date and min/max days out.

@@ -190,8 +190,9 @@ final class InsightTests: XCTestCase {
         XCTAssertFalse(capped.first { $0.area.title == "Attacking coaching" }!.candidates.contains { $0.row.name == "Great Attacker" })
         XCTAssertEqual(advice.first { $0.area.title == "Scouting" }?.candidates.first?.row.name, "Scout")
         XCTAssertEqual(StaffAdvisor.jobTitle("Media Analyst"), "Set Piece Coach")
-        XCTAssertTrue(StaffAdvisor.fits("Media Analyst", .setPieces))
-        XCTAssertFalse(StaffAdvisor.fits("Media Analyst", .coaching))
+        let area = { (t: String) in StaffAdvisor.areas.first { $0.title == t }! }
+        XCTAssertTrue(StaffAdvisor.holds("Media Analyst", area("Set pieces")))
+        XCTAssertFalse(StaffAdvisor.holds("Media Analyst", area("Attacking coaching")))
     }
 
     func testStaffSearchForMyClub() {
@@ -243,10 +244,11 @@ final class InsightTests: XCTestCase {
         // No set-piece coach: your assistant can coach set pieces, but nobody does the job now.
         XCTAssertFalse(StaffAdvisor.holds("Assistant Manager", area("Set pieces")))
         XCTAssertTrue(StaffAdvisor.holds("Set Piece Coach", area("Set pieces")))
-        XCTAssertTrue(StaffAdvisor.fits("Assistant Manager", .setPieces), "but he could still be hired as one")
         // Youth development is youth staff, not the first-team assistant; first-team coaching leaves youth staff out.
-        XCTAssertTrue(StaffAdvisor.holds("Head of Youth Development", area("Youth development")))
-        XCTAssertFalse(StaffAdvisor.holds("Assistant Manager", area("Youth development")))
+        XCTAssertTrue(StaffAdvisor.holds("Head of Youth Development", area("Head of youth development")))
+        XCTAssertTrue(StaffAdvisor.holds("Under-18s Coach", area("Youth coaching")))
+        XCTAssertFalse(StaffAdvisor.holds("Assistant Manager", area("Youth coaching")))
+        XCTAssertTrue(StaffAdvisor.holds("Head of Youth Development", area("Youth coaching")))
         XCTAssertFalse(StaffAdvisor.holds("Under-18s Coach", area("Attacking coaching")))
         XCTAssertTrue(StaffAdvisor.holds("Assistant Manager", area("Attacking coaching")))
         XCTAssertFalse(StaffAdvisor.holds("Manager", area("Attacking coaching")), "the manager is you")
@@ -255,5 +257,35 @@ final class InsightTests: XCTestCase {
         XCTAssertEqual(bests["Attacking coaching"]?.row.name, "Assistant")
         let advice = StaffAdvisor.advise(club: "Home FC", staff: staff, meta: meta)
         XCTAssertNil(advice.first { $0.area.title == "Set pieces" }?.best, "the advice agrees with the labels")
+    }
+
+    func testSuggestionsAreForTheRole() {
+        func person(_ id: UInt32, _ name: String, club: String?, job: String) -> Person {
+            var p = Person(id: id, n: name, ca: 100, pa: 100); p.club = club; p.s = [15, 15, 15, 15]
+            p.wage = club == nil ? nil : 500; p.dob = "1980-01-01"; p.job = job
+            return p
+        }
+        let staff = RowBuilder.staff([
+            person(1, "Free Assistant", club: nil, job: "Assistant Manager"),
+            person(2, "Free Analyst", club: nil, job: "Data Analyst"),
+            person(3, "Free Manager", club: nil, job: "Manager"),
+            person(4, "Free DoF", club: nil, job: "Director of Football"),
+            person(5, "Their Assistant", club: "Other", job: "Assistant Manager"),
+            person(6, "Their Manager", club: "Other", job: "Manager"),
+            person(7, "Their TD", club: "Other", job: "Technical Director"),
+            person(8, "Their Loans", club: "Other", job: "Loan Manager"),
+            person(9, "Their Director", club: "Other", job: "Director"),
+            person(10, "Unknown", club: nil, job: ""),
+        ], reference: Ages.date("2026-07-13")!)
+        let area = { (t: String) in StaffAdvisor.areas.first { $0.title == t }! }
+        func who(_ t: String) -> Set<String> { Set(staff.filter { StaffAdvisor.canDo($0, area(t)) }.map(\.name)) }
+        XCTAssertEqual(who("Assistant manager"), ["Free Assistant", "Their Assistant", "Unknown"])
+        XCTAssertEqual(who("Director of football"), ["Free DoF", "Unknown"])
+        XCTAssertEqual(who("Technical director"), ["Their TD", "Unknown"])
+        XCTAssertEqual(who("Loan manager"), ["Their Loans", "Unknown"])
+        XCTAssertEqual(who("Data analysis"), ["Free Analyst", "Unknown"])
+        XCTAssertEqual(who("Youth coaching"), ["Free Assistant", "Their Assistant", "Unknown"], "coaches can be hired for youth teams")
+        XCTAssertFalse(StaffAdvisor.isBoard("Director of Football"))
+        XCTAssertTrue(StaffAdvisor.isBoard("Director"))
     }
 }

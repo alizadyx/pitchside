@@ -53,8 +53,8 @@ hidden attributes and potential, and plan your squad.
   on a pitch, best roles and star ratings.
 - **Squad planning:** where your squad is thin, old or out of contract, signings within your budget, and
   the XI over the next three seasons as contracts end and players age.
-- **Staff recommendations:** your weakest coaching, scouting and medical areas, with affordable upgrades
-  from people whose job fits the area and who'd plausibly join (board members and unpaid roles left out).
+- **Staff recommendations:** every FM27 backroom role (assistant manager, director of football, technical director, loan manager, head of youth development, coaches, scouts, data analysts, physios, sports scientists), each scored on the attributes FM27 marks as key for it. "Yours" is whoever holds that job at your club; suggestions are affordable upgrades
+  from people in that role who'd plausibly join (board members and unpaid roles left out).
 - **Player interest estimate:** how keen each player is likely to be to join your club, graded
   Interested, Persuadable, Doubtful or Unlikely. An **FM interest** filter (Transfer only / Transfer or loan)
   mimics FM's own Player's interest filter instead, using rules learned from it: ability next to your starters

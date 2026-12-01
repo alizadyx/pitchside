@@ -33,8 +33,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>Pitchside</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.25.1</string>
-  <key>CFBundleVersion</key><string>65</string>
+  <key>CFBundleShortVersionString</key><string>0.26.0</string>
+  <key>CFBundleVersion</key><string>66</string>
   <key>LSMinimumSystemVersion</key><string>14.4</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.sports-games</string>
   <key>NSHighResolutionCapable</key><true/>

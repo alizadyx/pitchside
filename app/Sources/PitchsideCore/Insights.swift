@@ -205,9 +205,10 @@ extension SquadBuilder {
 // MARK: - Staff advice
 
 public enum StaffAdvisor {
-    /// Which jobs can do the work of an area. Matched against the job title, lowercased.
+    /// The job behind an area. Matched against the job title, lowercased.
     public enum JobGroup: Sendable, Hashable {
-        case coaching, setPieces, goalkeeping, fitness, youth, scouting, physio, sportsScience, analysis, assistant
+        case coaching, setPieces, goalkeeping, fitness, youth, headOfYouth, scouting, physio, sportsScience, analysis,
+             assistant, director, technicalDirector, loans
     }
 
     public struct Area: Sendable, Identifiable, Hashable {
@@ -220,73 +221,75 @@ public enum StaffAdvisor {
         public var mental: Double = 0
     }
 
-    /// The trio behind every coach's star rating in FM (Authority replaced Level of Discipline in FM26).
+    /// The trio FM27 marks as key for every coach (with the coach's own coaching attribute).
     public static let coachMental = ["Authority", "Determination", "Motivating"]
 
+    /// Staff roles and the attributes FM27 marks as key for each (Adaptability, key for scouts, isn't read from the game).
     public static let areas: [Area] = [
-        // Team talks, match analysis and running training: FM's assistant manager duties.
-        Area(title: "Assistant manager", keys: ["TacticalKnowledge", "Motivating", "PeopleManagement", "JudgingAbility", "Tactical"],
-             group: .assistant),
+        Area(title: "Assistant manager", keys: ["PeopleManagement", "JudgingAbility", "JudgingPotential"], group: .assistant),
+        Area(title: "Director of football", keys: ["JudgingAbility", "JudgingPotential", "Negotiating"], group: .director),
+        Area(title: "Technical director", keys: ["JudgingStaff", "Negotiating"], group: .technicalDirector),
+        Area(title: "Loan manager", keys: ["PeopleManagement", "JudgingAbility", "JudgingPotential"], group: .loans),
+        Area(title: "Head of youth development", keys: ["WorkingWithYoungsters", "JudgingAbility", "JudgingPotential"],
+             group: .headOfYouth),
         // For clubs with only a few coaches: one coach covering every outfield training area.
         Area(title: "All-round coach", keys: ["Attacking", "Defending", "Possession", "Tactical", "Technical", "Fitness"],
              group: .coaching, mental: 0.4),
         Area(title: "Attacking coaching", keys: ["Attacking"], group: .coaching, mental: 0.4),
         Area(title: "Defending coaching", keys: ["Defending"], group: .coaching, mental: 0.4),
-        Area(title: "Fitness coaching", keys: ["Fitness"], group: .fitness, mental: 0.4),
-        Area(title: "Goalkeeping coaching", keys: ["Goalkeeping"], group: .goalkeeping, mental: 0.4),
         Area(title: "Possession coaching", keys: ["Possession"], group: .coaching, mental: 0.4),
-        Area(title: "Set pieces", keys: ["SetPieces"], group: .setPieces, mental: 0.4),
         Area(title: "Tactical coaching", keys: ["Tactical"], group: .coaching, mental: 0.4),
         Area(title: "Technical coaching", keys: ["Technical"], group: .coaching, mental: 0.4),
-        Area(title: "Youth development", keys: ["WorkingWithYoungsters"], group: .youth, mental: 0.4),
+        Area(title: "Fitness coaching", keys: ["Fitness"], group: .fitness, mental: 0.4),
+        Area(title: "Goalkeeping coaching", keys: ["Goalkeeping"], group: .goalkeeping, mental: 0.4),
+        Area(title: "Set pieces", keys: ["SetPieces"], group: .setPieces, mental: 0.4),
+        Area(title: "Youth coaching", keys: ["WorkingWithYoungsters"], group: .youth, mental: 0.4),
         Area(title: "Scouting", keys: ["JudgingAbility", "JudgingPotential"], group: .scouting),
+        Area(title: "Data analysis", keys: ["DataAnalysis", "JudgingAbility"], group: .analysis),
         Area(title: "Physio", keys: ["Physiotherapy"], group: .physio),
         Area(title: "Sports science", keys: ["SportsScience"], group: .sportsScience),
-        Area(title: "Data analysis", keys: ["DataAnalysis"], group: .analysis),
     ]
 
     /// Job title as FM27 shows it. Scans from 0.5 and earlier labelled set-piece coaches "Media Analyst".
     public static func jobTitle(_ raw: String) -> String { raw == "Media Analyst" ? "Set Piece Coach" : raw }
 
+    /// Football directors aren't board members, whatever "director" in their title suggests.
+    static let footballDirectors = ["director of football", "sporting director", "technical director"]
+
     /// Board members and executives: never suggested as staff and never counted as your coaches.
     public static func isBoard(_ job: String) -> Bool {
         let j = job.lowercased()
-        return ["chairman", "president", "owner", "director", "general manager", "chief executive", "ceo", "loan manager"]
+        if footballDirectors.contains(where: { j.contains($0) }) { return false }
+        return ["chairman", "president", "owner", "director", "general manager", "chief executive", "ceo"]
             .contains { j.contains($0) }
     }
 
-    /// Does someone with this job at your club actually do the area's work? Stricter than `fits`, which is about
-    /// who could be hired into it: set pieces need a set-piece coach, youth development needs youth staff, first-team
-    /// coaching leaves youth staff out, and the manager (you) never counts.
+    /// Does someone with this job do the area's work? Used both for your own staff ("yours") and for who to hire,
+    /// so suggestions for a role are people in that role (out-of-work people by the job they last had).
+    /// The manager is never counted: at your club that's you, elsewhere he wants to manage.
     public static func holds(_ rawJob: String, _ area: Area) -> Bool {
         let j = jobTitle(rawJob).lowercased()
-        guard !j.isEmpty, !isBoard(j), j != "manager" else { return false }
-        let youth = ["youth", "under-", "under ", "u18", "u19", "u21", "u23", "academy"].contains { j.contains($0) }
-        switch area.group {
-        case .assistant: return j.contains("assistant manager")
-        case .setPieces: return j.contains("set piece")
-        case .youth: return youth
-        case .coaching: return fits(rawJob, .coaching) && !youth
-        default: return fits(rawJob, area.group)
-        }
-    }
-
-    public static func fits(_ rawJob: String, _ g: JobGroup) -> Bool {
-        let j = jobTitle(rawJob).lowercased()
         guard !j.isEmpty, !isBoard(j) else { return false }
-        let coach = (j.contains("coach") || j.contains("manager")) && !j.contains("goalkeeping") && !j.contains("gk coach")
-            && !j.contains("fitness")
-        switch g {
-        case .coaching: return coach && !j.contains("set piece")
-        case .setPieces: return coach
-        case .goalkeeping: return j.contains("goalkeeping") || j.contains("gk coach")
-        case .fitness: return j.contains("fitness")
-        case .youth: return coach || j.contains("youth")
-        case .scouting: return j.contains("scout") || j.contains("recruitment")
-        case .physio: return j.contains("physio") || j.contains("doctor")
-        case .sportsScience: return j.contains("sports scien") || j.contains("doctor") || j.contains("performance")
-        case .analysis: return j.contains("analys")
-        case .assistant: return coach
+        let role = j.hasPrefix("player/") ? String(j.dropFirst(7)) : j     // player-coaches count in their staff role
+        let youth = ["youth", "under-", "under ", "u18", "u19", "u21", "u23", "academy"].contains { role.contains($0) }
+        let coach = role.contains("coach") && !role.contains("goalkeeping") && !role.contains("gk coach")
+            && !role.contains("fitness") && !role.contains("set piece")
+        let assistant = role.contains("assistant manager")
+        switch area.group {
+        case .assistant: return assistant && !youth
+        case .director: return role.contains("director of football") || role.contains("sporting director")
+        case .technicalDirector: return role.contains("technical director")
+        case .loans: return role.contains("loan manager")
+        case .headOfYouth: return role.contains("head of youth")
+        case .coaching: return (coach || assistant) && !youth
+        case .setPieces: return role.contains("set piece")
+        case .goalkeeping: return role.contains("goalkeeping") || role.contains("gk coach")
+        case .fitness: return role.contains("fitness")
+        case .youth: return (youth && (coach || assistant || role.hasSuffix("manager"))) || role.contains("head of youth")
+        case .scouting: return role.contains("scout")
+        case .analysis: return role.contains("analys")
+        case .physio: return role.contains("physio")
+        case .sportsScience: return role.contains("sports scien")
         }
     }
 
@@ -355,9 +358,13 @@ public enum StaffAdvisor {
     /// Area score for one person (average of the area's attributes), nil if the scan lacks them.
     public static func areaScore(_ r: StaffRow, area: Area, meta: ExportMeta) -> Double? { score(r, area, meta) }
 
-    /// Can this person be hired to do the area's work? Their job fits, or they're a free agent (not a board member).
+    /// Can this person be hired for the area? Only people in that role (free agents by the job they last had);
+    /// out-of-work people with no job on record are kept.
+    /// FM27 has no youth-coach job title (youth coaches are coaches assigned to a youth team), so any coach can be hired for youth coaching.
     public static func canDo(_ r: StaffRow, _ area: Area) -> Bool {
-        fits(r.job, area.group) || (r.club.isEmpty && !isBoard(r.job))
+        if holds(r.job, area) || (r.club.isEmpty && (r.job.isEmpty || r.job == "Staff")) { return true }
+        if area.group == .youth, let coaching = areas.first(where: { $0.group == .coaching }) { return holds(r.job, coaching) }
+        return false
     }
 
     /// Areas from weakest to strongest at your club, each with up to `limit` clear upgrades
@@ -378,7 +385,7 @@ public enum StaffAdvisor {
             let best = scored.max { $0.1 < $1.1 }
             let floor = (best?.1 ?? 0) + 2
             var cands: [Candidate] = []
-            for r in others where fits(r.job, area.group) || (r.club.isEmpty && !isBoard(r.job)) {
+            for r in others where canDo(r, area) {
                 guard let sc = score(r, area, meta), sc >= floor else { continue }
                 if maxWageGbp > 0, let w = r.person.wage, w > maxWageGbp { continue }
                 let d = doubt(r, clubRep: clubRep)
